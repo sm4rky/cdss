@@ -1,0 +1,29 @@
+# Dependencies
+node_modules/
+
+# Local environment files
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# Build output and test coverage
+dist/
+dist-ssr/
+coverage/
+*.tsbuildinfo
+
+# Logs
+*.log
+
+# Generated Prisma client
+/api/src/generated/prisma/
+
+# Installed third-party skills (sources recorded in api/skills-lock.json)
+/api/.agents/skills/
+/api/.claude/skills/
+/api/.windsurf/skills/
+
+# OS metadata
+.DS_Store
+Thumbs.db
