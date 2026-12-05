@@ -12,6 +12,8 @@ async function bootstrap() {
     new FastifyAdapter(),
   );
 
+  app.enableShutdownHooks();
+
   app.setGlobalPrefix('api/v1');
 
   app.useGlobalPipes(

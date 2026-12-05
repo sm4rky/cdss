@@ -1,8 +1,3 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
-// Get a free hosted Postgres database in seconds: `npx create-db`
-
 generator client {
   provider = "prisma-client"
   output   = "../src/generated/prisma"
@@ -10,4 +5,374 @@ generator client {
 
 datasource db {
   provider = "postgresql"
+}
+
+enum UserRole {
+  PUBLIC
+  CLINICIAN
+
+  @@map("user_role")
+}
+
+enum VersionStatus {
+  DRAFT
+  READY
+
+  @@map("version_status")
+}
+
+enum QuestionType {
+  YES_NO
+  SINGLE_SELECT
+  MULTI_SELECT
+  NUMBER
+
+  @@map("question_type")
+}
+
+enum ModelSource {
+  MANUAL
+  TRAINING
+  TRAINING_EDITED
+
+  @@map("model_source")
+}
+
+enum ScoringMethod {
+  YES_NO
+  SINGLE_OPTION
+  SUM_SELECTED
+  ANY_SELECTED
+
+  @@map("scoring_method")
+}
+
+enum TrainingStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+
+  @@map("training_status")
+}
+
+enum TrainingSplit {
+  TRAIN
+  TEST
+
+  @@map("training_split")
+}
+
+enum PushDeliveryStatus {
+  PENDING
+  SENT
+  FAILED
+
+  @@map("push_delivery_status")
+}
+
+model User {
+  id                        String              @id @default(uuid()) @db.Uuid
+  sub                       String              @unique
+  name                      String?             @map("name")
+  role                      UserRole            @default(PUBLIC)
+  createdAt                 DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdCalculators        Calculator[]        @relation("CalculatorCreatedBy")
+  updatedCalculators        Calculator[]        @relation("CalculatorUpdatedBy")
+  createdCalculatorVersions CalculatorVersion[] @relation("CalculatorVersionCreatedBy")
+  updatedCalculatorVersions CalculatorVersion[] @relation("CalculatorVersionUpdatedBy")
+  createdModelVersions      ModelVersion[]      @relation("ModelVersionCreatedBy")
+  updatedModelVersions      ModelVersion[]      @relation("ModelVersionUpdatedBy")
+  assessments               Assessment[]
+  feedback                  Feedback[]
+  trainingRuns              TrainingRun[]
+  notifications             Notification[]
+  pushSubscriptions         PushSubscription[]
+
+  @@map("users")
+}
+
+model Calculator {
+  id                   String              @id @default(uuid()) @db.Uuid
+  name                 String
+  publicModelVersionId String?             @map("public_model_version_id") @db.Uuid
+  createdAt            DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdBy            String              @map("created_by") @db.Uuid
+  updatedAt            DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedBy            String              @map("updated_by") @db.Uuid
+  publicModelVersion   ModelVersion?       @relation("PublicModel", fields: [publicModelVersionId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  creator              User                @relation("CalculatorCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  updater              User                @relation("CalculatorUpdatedBy", fields: [updatedBy], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  versions             CalculatorVersion[]
+
+  @@index([publicModelVersionId])
+  @@index([createdBy])
+  @@index([updatedBy])
+  @@map("calculators")
+}
+
+model CalculatorVersion {
+  id              String           @id @default(uuid()) @db.Uuid
+  calculatorId    String           @map("calculator_id") @db.Uuid
+  version         Int
+  status          VersionStatus    @default(DRAFT)
+  createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdBy       String           @map("created_by") @db.Uuid
+  updatedAt       DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedBy       String           @map("updated_by") @db.Uuid
+  calculator      Calculator       @relation(fields: [calculatorId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  creator         User             @relation("CalculatorVersionCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  updater         User             @relation("CalculatorVersionUpdatedBy", fields: [updatedBy], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  questions       Question[]
+  decisionOptions DecisionOption[]
+  modelVersions   ModelVersion[]
+
+  @@unique([calculatorId, version])
+  @@index([createdBy])
+  @@index([updatedBy])
+  @@map("calculator_versions")
+}
+
+model Question {
+  id                  String                     @id @default(uuid()) @db.Uuid
+  calculatorVersionId String                     @map("calculator_version_id") @db.Uuid
+  prompt              String
+  type                QuestionType
+  position            Int
+  calculatorVersion   CalculatorVersion          @relation(fields: [calculatorVersionId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  options             QuestionOption[]
+  scoringRules        ModelQuestionScoringRule[]
+
+  @@index([calculatorVersionId, position])
+  @@map("questions")
+}
+
+model QuestionOption {
+  id           String                           @id @default(uuid()) @db.Uuid
+  questionId   String                           @map("question_id") @db.Uuid
+  label        String
+  position     Int
+  question     Question                         @relation(fields: [questionId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  scoringRules ModelQuestionOptionScoringRule[]
+
+  @@index([questionId, position])
+  @@map("question_options")
+}
+
+model DecisionOption {
+  id                  String                     @id @default(uuid()) @db.Uuid
+  calculatorVersionId String                     @map("calculator_version_id") @db.Uuid
+  label               String
+  position            Int
+  calculatorVersion   CalculatorVersion          @relation(fields: [calculatorVersionId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  scoringRules        ModelDecisionScoringRule[]
+  assessments         Assessment[]
+  feedback            Feedback[]
+  trainingSamples     TrainingSample[]
+
+  @@index([calculatorVersionId, position])
+  @@map("decision_options")
+}
+
+model ModelVersion {
+  id                   String                     @id @default(uuid()) @db.Uuid
+  calculatorVersionId  String                     @map("calculator_version_id") @db.Uuid
+  version              Int
+  status               VersionStatus              @default(DRAFT)
+  source               ModelSource
+  parentModelId        String?                    @map("parent_model_id") @db.Uuid
+  trainingRunId        String?                    @unique @map("training_run_id") @db.Uuid
+  createdAt            DateTime                   @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdBy            String                     @map("created_by") @db.Uuid
+  updatedAt            DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedBy            String                     @map("updated_by") @db.Uuid
+  calculatorVersion    CalculatorVersion          @relation(fields: [calculatorVersionId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  // Reuse the scope column so the parent must use the same questionnaire version.
+  parentModel          ModelVersion?              @relation("ModelParent", fields: [parentModelId, calculatorVersionId], references: [id, calculatorVersionId], onDelete: Restrict, onUpdate: NoAction)
+  derivedModels        ModelVersion[]             @relation("ModelParent")
+  trainingRun          TrainingRun?               @relation("TrainingResult", fields: [trainingRunId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  basedTrainingRuns    TrainingRun[]              @relation("TrainingBase")
+  creator              User                       @relation("ModelVersionCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  updater              User                       @relation("ModelVersionUpdatedBy", fields: [updatedBy], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  publicCalculators    Calculator[]               @relation("PublicModel")
+  questionScoringRules ModelQuestionScoringRule[]
+  decisionScoringRules ModelDecisionScoringRule[]
+  assessments          Assessment[]
+
+  @@unique([calculatorVersionId, version])
+  @@unique([id, calculatorVersionId])
+  @@index([parentModelId, calculatorVersionId])
+  @@index([createdBy])
+  @@index([updatedBy])
+  @@map("model_versions")
+}
+
+model ModelQuestionScoringRule {
+  id                 String                           @id @default(uuid()) @db.Uuid
+  modelVersionId     String                           @map("model_version_id") @db.Uuid
+  questionId         String                           @map("question_id") @db.Uuid
+  weight             Decimal                          @db.Decimal(5, 2)
+  scoringMethod      ScoringMethod                    @map("scoring_method")
+  modelVersion       ModelVersion                     @relation(fields: [modelVersionId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  question           Question                         @relation(fields: [questionId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  optionScoringRules ModelQuestionOptionScoringRule[]
+
+  @@unique([modelVersionId, questionId])
+  @@index([questionId])
+  @@map("model_question_scoring_rules")
+}
+
+model ModelQuestionOptionScoringRule {
+  modelQuestionScoringRuleId String                   @map("model_question_scoring_rule_id") @db.Uuid
+  questionOptionId           String                   @map("question_option_id") @db.Uuid
+  weight                     Decimal                  @db.Decimal(18, 6)
+  modelQuestionScoringRule   ModelQuestionScoringRule @relation(fields: [modelQuestionScoringRuleId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  questionOption             QuestionOption           @relation(fields: [questionOptionId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@id([modelQuestionScoringRuleId, questionOptionId])
+  @@index([questionOptionId])
+  @@map("model_question_option_scoring_rules")
+}
+
+model ModelDecisionScoringRule {
+  modelVersionId   String         @map("model_version_id") @db.Uuid
+  decisionOptionId String         @map("decision_option_id") @db.Uuid
+  minScore         Decimal        @map("min_score") @db.Decimal(7, 4)
+  modelVersion     ModelVersion   @relation(fields: [modelVersionId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  decisionOption   DecisionOption @relation(fields: [decisionOptionId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@id([modelVersionId, decisionOptionId])
+  @@index([decisionOptionId])
+  @@map("model_decision_scoring_rules")
+}
+
+model Assessment {
+  id               String           @id @default(uuid()) @db.Uuid
+  modelVersionId   String           @map("model_version_id") @db.Uuid
+  userId           String?          @map("user_id") @db.Uuid
+  answers          Json             @db.JsonB
+  score            Decimal          @db.Decimal(7, 4)
+  decisionOptionId String           @map("decision_option_id") @db.Uuid
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  modelVersion     ModelVersion     @relation(fields: [modelVersionId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  user             User?            @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  decisionOption   DecisionOption   @relation(fields: [decisionOptionId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  feedback         Feedback[]
+  trainingSamples  TrainingSample[]
+
+  @@index([modelVersionId, createdAt])
+  @@index([userId])
+  @@index([decisionOptionId])
+  @@map("assessments")
+}
+
+model Feedback {
+  id               String         @id @default(uuid()) @db.Uuid
+  assessmentId     String         @map("assessment_id") @db.Uuid
+  reviewerId       String         @map("reviewer_id") @db.Uuid
+  decisionOptionId String         @map("decision_option_id") @db.Uuid
+  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+  assessment       Assessment     @relation(fields: [assessmentId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  reviewer         User           @relation(fields: [reviewerId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  decisionOption   DecisionOption @relation(fields: [decisionOptionId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@unique([assessmentId, reviewerId])
+  @@index([reviewerId])
+  @@index([decisionOptionId])
+  @@map("feedback")
+}
+
+model TrainingRun {
+  id                 String           @id @default(uuid()) @db.Uuid
+  baseModelVersionId String           @map("base_model_version_id") @db.Uuid
+  requestedById      String           @map("requested_by_id") @db.Uuid
+  status             TrainingStatus   @default(QUEUED)
+  stage              String?
+  config             Json             @db.JsonB
+  datasetFrozenAt    DateTime?        @map("dataset_frozen_at") @db.Timestamptz(3)
+  proposedFormula    Json?            @map("proposed_formula") @db.JsonB
+  report             Json?            @db.JsonB
+  errorCode          String?          @map("error_code")
+  createdAt          DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  startedAt          DateTime?        @map("started_at") @db.Timestamptz(3)
+  finishedAt         DateTime?        @map("finished_at") @db.Timestamptz(3)
+  cancelRequestedAt  DateTime?        @map("cancel_requested_at") @db.Timestamptz(3)
+  attemptCount       Int              @default(0) @map("attempt_count")
+  leaseExpiresAt     DateTime?        @map("lease_expires_at") @db.Timestamptz(3)
+  baseModelVersion   ModelVersion     @relation("TrainingBase", fields: [baseModelVersionId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  requestedBy        User             @relation(fields: [requestedById], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  resultModel        ModelVersion?    @relation("TrainingResult")
+  samples            TrainingSample[]
+
+  @@index([status, createdAt])
+  @@index([status, leaseExpiresAt])
+  @@index([baseModelVersionId])
+  @@index([requestedById])
+  @@map("training_runs")
+}
+
+model TrainingSample {
+  trainingRunId         String         @map("training_run_id") @db.Uuid
+  assessmentId          String         @map("assessment_id") @db.Uuid
+  labelDecisionOptionId String         @map("label_decision_option_id") @db.Uuid
+  split                 TrainingSplit
+  labelProvenance       Json           @map("label_provenance") @db.JsonB
+  trainingRun           TrainingRun    @relation(fields: [trainingRunId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  assessment            Assessment     @relation(fields: [assessmentId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  labelDecisionOption   DecisionOption @relation(fields: [labelDecisionOptionId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@id([trainingRunId, assessmentId])
+  @@index([assessmentId])
+  @@index([labelDecisionOptionId])
+  @@map("training_samples")
+}
+
+model Notification {
+  id             String         @id @default(uuid()) @db.Uuid
+  userId         String         @map("user_id") @db.Uuid
+  type           String
+  title          String
+  body           String
+  data           Json?          @db.JsonB
+  readAt         DateTime?      @map("read_at") @db.Timestamptz(3)
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  user           User           @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  pushDeliveries PushDelivery[]
+
+  @@index([userId, createdAt])
+  @@map("notifications")
+}
+
+model PushSubscription {
+  id             String         @id @default(uuid()) @db.Uuid
+  userId         String         @map("user_id") @db.Uuid
+  endpoint       String         @unique
+  p256dh         String
+  auth           String
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  user           User           @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  pushDeliveries PushDelivery[]
+
+  @@index([userId])
+  @@map("push_subscriptions")
+}
+
+model PushDelivery {
+  id                 String             @id @default(uuid()) @db.Uuid
+  notificationId     String             @map("notification_id") @db.Uuid
+  pushSubscriptionId String             @map("push_subscription_id") @db.Uuid
+  /// SENT means accepted by the external push service, not viewed by the recipient.
+  status             PushDeliveryStatus @default(PENDING)
+  attemptCount       Int                @default(0) @map("attempt_count")
+  sentAt             DateTime?          @map("sent_at") @db.Timestamptz(3)
+  createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  notification       Notification       @relation(fields: [notificationId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  pushSubscription   PushSubscription   @relation(fields: [pushSubscriptionId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([notificationId, pushSubscriptionId])
+  @@index([pushSubscriptionId])
+  @@map("push_deliveries")
 }
