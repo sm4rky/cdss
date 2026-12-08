@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { AuthProvider } from 'react-oidc-context';
 import { QueryClientProvider } from '@tanstack/react-query';
+import { ThemeProvider } from 'next-themes';
 import { queryClient } from '@/app/query-client';
 import '@/index.css';
 import App from '@/App.tsx';
@@ -19,9 +20,11 @@ function onSigninCallback(user: User | undefined) {
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <AuthProvider {...authConfig} onSigninCallback={onSigninCallback}>
-      <QueryClientProvider client={queryClient}>
-        <App />
-      </QueryClientProvider>
+      <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
+        <QueryClientProvider client={queryClient}>
+          <App />
+        </QueryClientProvider>
+      </ThemeProvider>
     </AuthProvider>
   </StrictMode>,
 );
