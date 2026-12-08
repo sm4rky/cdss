@@ -1,9 +1,9 @@
 import { Module } from '@nestjs/common';
-import { CognitoService } from './cognito.service';
-import { AccessTokenGuard } from './access-token.guard';
-import { AuthController } from './auth.controller';
-import { PrismaModule } from '../prisma/prisma.module';
-import { AuthService } from './auth.service';
+import { CognitoService } from '@/auth/cognito.service';
+import { AccessTokenGuard } from '@/auth/access-token.guard';
+import { AuthController } from '@/auth/auth.controller';
+import { PrismaModule } from '@/prisma/prisma.module';
+import { AuthService } from '@/auth/auth.service';
 
 @Module({
   imports: [PrismaModule],

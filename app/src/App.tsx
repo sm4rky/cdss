@@ -1,6 +1,6 @@
 import { useAuth } from 'react-oidc-context';
-import { Button } from './components/ui/button';
-import { useLogin } from './hooks/use-login';
+import { Button } from '@/components/ui/button';
+import { useLogin } from '@/hooks/use-login';
 
 function App() {
   const { login } = useLogin();

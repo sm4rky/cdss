@@ -7,9 +7,9 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { AccessTokenGuard } from './access-token.guard';
-import { AuthService } from './auth.service';
-import type { AuthenticatedRequest } from './authenticated-request';
+import { AccessTokenGuard } from '@/auth/access-token.guard';
+import { AuthService } from '@/auth/auth.service';
+import type { AuthenticatedRequest } from '@/auth/authenticated-request';
 
 @Controller('auth')
 export class AuthController {

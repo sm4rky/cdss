@@ -7,9 +7,9 @@ import {
   type NestFastifyApplication,
 } from '@nestjs/platform-fastify';
 import { randomUUID } from 'node:crypto';
-import { AuthModule } from '../src/auth/auth.module';
-import { CognitoService } from '../src/auth/cognito.service';
-import { PrismaService } from '../src/prisma/prisma.service';
+import { AuthModule } from '@/auth/auth.module';
+import { CognitoService } from '@/auth/cognito.service';
+import { PrismaService } from '@/prisma/prisma.service';
 
 describe('POST auth/ensure (local PostgreSQL, mocked Cognito)', () => {
   let app: NestFastifyApplication;

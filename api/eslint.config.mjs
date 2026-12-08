@@ -6,6 +6,23 @@ import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
   {
+    files: ['src/**/*.ts', 'test/**/*.ts'],
+    ignores: ['src/generated/**'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['./*', '../*'],
+              message: 'Use the @/ alias for project imports.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     ignores: ['eslint.config.mjs'],
   },
   eslint.configs.recommended,
@@ -29,7 +46,7 @@ export default tseslint.config(
       '@typescript-eslint/no-explicit-any': 'off',
       '@typescript-eslint/no-floating-promises': 'warn',
       '@typescript-eslint/no-unsafe-argument': 'warn',
-      "prettier/prettier": ["error", { endOfLine: "auto" }],
+      'prettier/prettier': ['error', { endOfLine: 'auto' }],
     },
   },
 );

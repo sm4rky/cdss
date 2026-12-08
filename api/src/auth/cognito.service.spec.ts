@@ -3,7 +3,7 @@ import {
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { CognitoService } from './cognito.service';
+import { CognitoService } from '@/auth/cognito.service';
 
 describe('Cognito userInfo boundary', () => {
   const service = new CognitoService(

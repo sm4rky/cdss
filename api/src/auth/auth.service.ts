@@ -1,6 +1,6 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { PrismaService } from '../prisma/prisma.service';
-import { CognitoService } from './cognito.service';
+import { PrismaService } from '@/prisma/prisma.service';
+import { CognitoService } from '@/auth/cognito.service';
 import { randomUUID } from 'node:crypto';
 
 @Injectable()
@@ -9,7 +9,7 @@ export class AuthService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly cognito: CognitoService,
-  ) { }
+  ) {}
 
   async ensureUser(sub: string, accessToken: string, requestId: string) {
     const { name } = await this.cognito.getProfile(sub, accessToken);

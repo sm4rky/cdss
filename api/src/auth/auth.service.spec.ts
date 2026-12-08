@@ -1,10 +1,10 @@
 import { Test } from '@nestjs/testing';
-import { AuthService } from './auth.service';
-import { CognitoService } from './cognito.service';
-import { PrismaService } from '../prisma/prisma.service';
-import type { Prisma } from '../generated/prisma/client';
+import { AuthService } from '@/auth/auth.service';
+import { CognitoService } from '@/auth/cognito.service';
+import { PrismaService } from '@/prisma/prisma.service';
+import type { Prisma } from '@/generated/prisma/client';
 
-jest.mock('../prisma/prisma.service', () => ({ PrismaService: class {} }));
+jest.mock('@/prisma/prisma.service', () => ({ PrismaService: class {} }));
 
 describe('AuthService ensureUser', () => {
   const upsert = jest.fn<Promise<unknown>, [Prisma.UserUpsertArgs]>();

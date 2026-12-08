@@ -11,16 +11,17 @@ import {
   JwksValidationError,
   JwtBaseError,
 } from 'aws-jwt-verify/error';
-import type { AuthenticatedRequest } from './authenticated-request';
-import { CognitoService } from './cognito.service';
+import type { AuthenticatedRequest } from '@/auth/authenticated-request';
+import { CognitoService } from '@/auth/cognito.service';
 
 @Injectable()
 export class AccessTokenGuard implements CanActivate {
-  constructor(private readonly cognito: CognitoService) { }
+  constructor(private readonly cognito: CognitoService) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
-    const accessToken = request.headers.authorization?.match(/^Bearer +(\S+)$/i)?.[1];
+    const accessToken =
+      request.headers.authorization?.match(/^Bearer +(\S+)$/i)?.[1];
 
     if (!accessToken) {
       throw new UnauthorizedException('A bearer access token is required.');
