@@ -1,7 +1,6 @@
 import { useAuth } from 'react-oidc-context';
+import { Outlet } from 'react-router-dom';
 import { useCurrentUser } from '@/hooks/use-current-user.ts';
-import { PublicLayout } from '@/layouts/public-layout.tsx';
-import { ClinicianLayout } from '@/layouts/clinician-layout.tsx';
 
 export function ApplicationLayout() {
   const auth = useAuth();
@@ -17,6 +16,5 @@ export function ApplicationLayout() {
       ? currentUser.data
       : undefined;
   const context = { isAuthenticated: auth.isAuthenticated, user };
-  const Layout = user?.role === 'CLINICIAN' ? ClinicianLayout : PublicLayout;
-  return <Layout context={context} />;
+  return <Outlet context={context} />;
 }

@@ -25,7 +25,7 @@ export function CalculatorSelectionPage() {
   }));
 
   return (
-    <main className="flex min-h-svh flex-col bg-background px-6 text-foreground">
+    <div className="flex flex-1 flex-col bg-background px-6 text-foreground">
       <section
         aria-labelledby="calculator-heading"
         className="mx-auto flex w-full max-w-[480px] flex-1 flex-col justify-center py-12 text-center"
@@ -123,6 +123,6 @@ export function CalculatorSelectionPage() {
         For clinical decision support, not a substitute for professional
         judgment.
       </p>
-    </main>
+    </div>
   );
 }

@@ -33,4 +33,12 @@ export default defineConfig([
       }],
     },
   },
+  {
+    files: ['src/components/ui/sidebar.tsx'],
+    rules: {
+      'react-refresh/only-export-components': ['error', {
+        allowExportNames: ['useSidebar'],
+      }],
+    },
+  },
 ])

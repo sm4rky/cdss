@@ -1,6 +1,6 @@
 # CDSS frontend routing and authorization foundation
 
-This change adds routing, pass-through layouts, a single clinician guard and name-only page placeholders. It does not implement business UI, feature API calls or backend authorization. All project imports use the existing `@/` alias.
+The routing foundation now has responsive application shells and a separate FocusedLayout for questionnaire execution. Calculator selection is implemented; other feature pages remain placeholders. See [application-layouts.md](application-layouts.md) for the current architecture, route-to-layout mapping, navigation and verification. The original routing implementation notes below describe the earlier foundation. All project imports use the existing `@/` alias.
 
 ## Route and permission matrix
 
@@ -45,7 +45,7 @@ There are no dedicated routes for `/login`, `/home`, `/dashboard`, `/calculator`
 
 AuthProvider still owns Cognito authentication. QueryClientProvider is reused. ApplicationLayout calls the existing useCurrentUser hook once at the shared route level; it reuses the current `/me`, 404-to-ensure and one-time 401 renewal behavior. The layout stays mounted across public/clinician route transitions. Existing query focus/reconnect behavior is preserved; navigation itself does not trigger repeated auth requests.
 
-PublicLayout and ClinicianLayout only render Outlet with a small route context containing authentication state and the verified application user. RequireClinician consumes that context; one nested guard protects all clinician pages. This route context is not a second auth provider or global state store.
+ApplicationLayout forwards authentication state and the verified application user through Outlet. RoleBasedLayout selects PublicLayout or ClinicianLayout for normal routes. FocusedLayout is a sibling route branch for all questionnaire execution routes, regardless of role. Shells forward the existing route context. RequireClinician remains the single nested authorization guard; layout selection does not grant access.
 
 ## Callback and sign-out
 

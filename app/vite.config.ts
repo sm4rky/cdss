@@ -13,8 +13,8 @@ export default defineConfig({
       registerType: 'prompt',
 
       manifest: {
-        name: 'IBCS Clinical Research',
-        short_name: 'IBCS',
+        name: 'CDSS',
+        short_name: 'CDSS',
         description: 'Clinical research and decision support',
         theme_color: '#ffffff',
         background_color: '#ffffff',

@@ -9,6 +9,7 @@ const dom = new JSDOM('<!doctype html><html><body></body></html>', {
 });
 globalThis.window = dom.window;
 globalThis.document = dom.window.document;
+globalThis.localStorage = dom.window.localStorage;
 globalThis.HTMLElement = dom.window.HTMLElement;
 globalThis.Element = dom.window.Element;
 globalThis.Node = dom.window.Node;
@@ -17,6 +18,24 @@ globalThis.getComputedStyle = dom.window.getComputedStyle;
 globalThis.requestAnimationFrame = dom.window.requestAnimationFrame.bind(dom.window);
 globalThis.cancelAnimationFrame = dom.window.cancelAnimationFrame.bind(dom.window);
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+let systemDark = false;
+const mediaQueries = new Map();
+window.matchMedia = (query) => {
+  if (!mediaQueries.has(query)) {
+    const listeners = new Set();
+    mediaQueries.set(query, {
+      media: query,
+      get matches() { return query.includes('prefers-color-scheme') ? systemDark : window.innerWidth < 768; },
+      addEventListener: (_, listener) => listeners.add(listener),
+      removeEventListener: (_, listener) => listeners.delete(listener),
+      addListener: (listener) => listeners.add(listener),
+      removeListener: (listener) => listeners.delete(listener),
+      notify() { for (const listener of listeners) listener(this); },
+    });
+  }
+  return mediaQueries.get(query);
+};
+function updateMedia() { for (const media of mediaQueries.values()) media.notify(); }
 Object.defineProperty(globalThis, 'navigator', {
   value: dom.window.navigator,
   configurable: true,
@@ -29,11 +48,14 @@ const { createMemoryRouter, RouterProvider, matchRoutes } =
 const { QueryClient, QueryClientProvider } =
   await import('@tanstack/react-query');
 const { AuthContext } = await import('react-oidc-context');
+const { ThemeProvider } = await import('next-themes');
+const { TooltipProvider } = await import('@/components/ui/tooltip.tsx');
 const { apiClient } = await import('@/api/api-client.ts');
 const { routes } = await import('@/app/routes.tsx');
 const { CalculatorQuestionPage } =
   await import('@/pages/calculator-question-page.tsx');
 const { getPostLoginDestination } = await import('@/lib/auth-callback.ts');
+const { clinicianNavigation, isNavigationItemActive } = await import('@/config/navigation.ts');
 
 const publicRoutes = [
   ['/calculators', 'Clinical Decision Support'],
@@ -72,7 +94,7 @@ let publicTransport;
 let publicRequests;
 
 function pageText() {
-  return container.querySelector('h1')?.textContent ?? container.textContent;
+  return container.querySelector('main h1')?.textContent ?? container.querySelector('main')?.textContent ?? '';
 }
 
 function authenticated() {
@@ -104,7 +126,9 @@ function tree() {
   return h(
     AuthContext.Provider,
     { value: auth },
-    h(QueryClientProvider, { client }, h(RouterProvider, { router })),
+    h(ThemeProvider, { attribute: 'class', defaultTheme: 'system' },
+      h(TooltipProvider, null, h(QueryClientProvider, { client }, h(RouterProvider, { router }))),
+    ),
   );
 }
 
@@ -139,6 +163,10 @@ async function navigate(path) {
 }
 
 beforeEach(() => {
+  window.innerWidth = 1024;
+  systemDark = false;
+  window.localStorage.clear();
+  updateMedia();
   requests = [];
   publicRequests = [];
   publicTransport = async (config) => response(config, 200, []);
@@ -309,7 +337,7 @@ test('authentication initialization does not redirect a clinician prematurely', 
   auth = { ...authenticated(), isLoading: true };
   role = 'CLINICIAN';
   await mount('/training');
-  assert.equal(container.textContent, '');
+  assert.equal(pageText(), '');
   assert.equal(router.state.location.pathname, '/training');
   assert.equal(requests.length, 0);
   auth = { ...auth, isLoading: false };
@@ -337,7 +365,7 @@ test('pending application role renders no protected page and does not redirect',
         );
     });
   await mount('/calculators-management/c1/versions/v1/models/m1/edit');
-  assert.equal(container.textContent, '');
+  assert.equal(pageText(), '');
   assert.equal(
     router.state.location.pathname,
     '/calculators-management/c1/versions/v1/models/m1/edit',
@@ -430,7 +458,7 @@ test('a 404 application account is ensured once before granting verified clinici
 test('OIDC callback is independent of role lookup and guard, even during authentication initialization', async () => {
   auth = { ...authenticated(), isLoading: true };
   await mount('/auth/callback?code=synthetic-code&state=synthetic-state');
-  assert.equal(container.textContent, '');
+  assert.equal(pageText(), '');
   assert.equal(router.state.location.pathname, '/auth/callback');
   assert.equal(requests.length, 0);
   assert.equal(loginCalls, 0);
@@ -451,7 +479,7 @@ test('unknown and excluded top-level routes show Not Found', async () => {
     '/notifications',
   ]) {
     await navigate(path);
-    assert.equal(container.textContent, 'Not Found');
+    assert.equal(pageText(), 'Not Found');
   }
   assert.equal(requests.length, 0);
 });
@@ -506,3 +534,127 @@ for (const state of ['anonymous', 'PUBLIC', 'CLINICIAN']) {
     assert.equal(requests.length, state === 'anonymous' ? 0 : 1);
   });
 }
+
+for (const state of ['anonymous', 'PUBLIC', 'CLINICIAN']) {
+  test(`${state} switches to the focused shell and back without another user lookup`, async () => {
+    role = state === 'anonymous' ? 'PUBLIC' : state;
+    if (state !== 'anonymous') auth = authenticated();
+    await mount('/calculators');
+    await waitFor(() => !!container.querySelector('[data-layout]'));
+    assert.equal(container.querySelector('[data-layout]').dataset.layout, state === 'CLINICIAN' ? 'clinician' : 'public');
+    assert.equal(!!container.querySelector('[aria-label="Main navigation"]'), state === 'CLINICIAN');
+    if (state !== 'CLINICIAN') {
+      assert.ok([...container.querySelectorAll('button')].some((button) => button.textContent === (state === 'anonymous' ? 'Sign in' : 'Sign out')));
+      assert.equal(container.querySelectorAll('nav').length, 0);
+    }
+    await navigate('/calculators/c1/versions/v1/questions/1');
+    assert.equal(container.querySelector('[data-layout]').dataset.layout, 'focused');
+    assert.equal(container.querySelectorAll('nav').length, 0);
+    assert.equal(container.querySelector('[aria-label="Choose theme"]'), null);
+    assert.equal(container.querySelector('[aria-label="Notifications (coming soon)"]'), null);
+    const links = [...container.querySelectorAll('a')];
+    assert.deepEqual(links.map((link) => link.textContent.trim()), ['Exit']);
+    assert.equal(container.querySelector('header span').textContent, 'CDSS');
+    await act(async () => { links[0].click(); });
+    await waitFor(() => router.state.location.pathname === '/calculators');
+    await navigate('/results/a1');
+    assert.equal(container.querySelector('[data-layout]').dataset.layout, state === 'CLINICIAN' ? 'clinician' : 'public');
+    assert.equal(requests.length, state === 'anonymous' ? 0 : 1);
+    assert.equal(loginCalls, 0);
+  });
+}
+
+test('navigation is segment-aware and assigns results to Calculators', () => {
+  for (const [path, href] of [
+    ['/calculators', '/calculators'],
+    ['/results/a1', '/calculators'],
+    ['/calculators-management/c1/versions/v1/models/m1/edit', '/calculators-management'],
+    ['/assessments/a1', '/assessments'],
+    ['/training/new', '/training'],
+    ['/training/t1', '/training'],
+  ]) {
+    assert.deepEqual(clinicianNavigation.filter((item) => isNavigationItemActive(item, path)).map((item) => item.href), [href]);
+  }
+  assert.equal(clinicianNavigation.some((item) => isNavigationItemActive(item, '/calculators-management-other')), false);
+});
+
+test('desktop sidebar links, active state, collapse and expansion work', async () => {
+  auth = authenticated();
+  role = 'CLINICIAN';
+  await mount('/calculators');
+  await waitFor(() => !!container.querySelector('[aria-label="Main navigation"]'));
+  const nav = () => container.querySelector('[aria-label="Main navigation"]');
+  assert.equal(nav().querySelectorAll('a').length, 4);
+  for (const item of clinicianNavigation) {
+    await act(async () => { nav().querySelector(`a[href="${item.href}"]`).click(); });
+    await waitFor(() => router.state.location.pathname === item.href);
+    assert.equal(nav().querySelector('[aria-current="page"]').getAttribute('href'), item.href);
+  }
+  const toggle = container.querySelector('[data-sidebar="trigger"]');
+  assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+  await act(async () => { toggle.click(); });
+  assert.equal(container.querySelector('[data-slot="sidebar"]').dataset.state, 'collapsed');
+  assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+  await act(async () => { toggle.click(); });
+  assert.equal(container.querySelector('[data-slot="sidebar"]').dataset.state, 'expanded');
+  assert.ok(container.querySelector('[data-sidebar="footer"]').textContent.includes('User'));
+  assert.ok(container.querySelector('[data-sidebar="footer"]').textContent.includes('CLINICIAN'));
+  assert.equal(requests.length, 1);
+});
+
+test('mobile uses bottom links and account menu without a sidebar or drawer', async () => {
+  window.innerWidth = 390;
+  auth = authenticated();
+  role = 'CLINICIAN';
+  await mount('/training/t1');
+  await waitFor(() => !!container.querySelector('[data-layout="clinician"]'));
+  assert.equal(container.querySelector('[data-slot="sidebar"]'), null);
+  assert.equal(container.querySelector('[data-slot="sheet-content"]'), null);
+  const nav = container.querySelector('[aria-label="Mobile navigation"]');
+  assert.deepEqual([...nav.querySelectorAll('a')].map((link) => link.textContent), ['Calculators', 'Manage', 'Assessments', 'Training']);
+  assert.equal(nav.querySelector('[aria-current="page"]').getAttribute('href'), '/training');
+  await act(async () => { nav.querySelector('a[href="/assessments"]').click(); });
+  assert.equal(router.state.location.pathname, '/assessments');
+  await act(async () => { container.querySelector('[aria-label="Account menu"]').click(); });
+  await waitFor(() => !!document.querySelector('[role="menu"]'));
+  const menu = document.querySelector('[role="menu"]');
+  assert.ok(menu.textContent.includes('User'));
+  assert.ok(menu.textContent.includes('CLINICIAN'));
+  assert.ok(menu.textContent.includes('Sign out'));
+  assert.equal(container.querySelector('[aria-label="Notifications (coming soon)"]').disabled, true);
+  await act(async () => { window.innerWidth = 1024; updateMedia(); });
+  assert.ok(container.querySelector('[aria-label="Main navigation"]'));
+  assert.equal(requests.length, 1);
+});
+
+test('public sign-in preserves the current location through the existing OIDC flow', async () => {
+  let options;
+  auth.signinRedirect = async (value) => { loginCalls++; options = value; };
+  await mount('/results/a1?view=details#summary');
+  await act(async () => { [...container.querySelectorAll('button')].find((button) => button.textContent === 'Sign in').click(); });
+  assert.equal(loginCalls, 1);
+  assert.deepEqual(options, { state: { returnTo: '/results/a1?view=details#summary' } });
+  assert.equal(requests.length, 0);
+});
+
+test('theme menu persists Light/Dark/System and responds to operating-system changes', async () => {
+  await mount('/calculators');
+  async function chooseTheme(label) {
+    await act(async () => { container.querySelector('[aria-label="Choose theme"]').click(); });
+    await waitFor(() => !!document.querySelector('[role="menuitemradio"]'));
+    const item = [...document.querySelectorAll('[role="menuitemradio"]')].find((element) => element.textContent.trim() === label);
+    await act(async () => { item.click(); });
+  }
+  await chooseTheme('Dark');
+  assert.equal(window.localStorage.getItem('theme'), 'dark');
+  assert.ok(document.documentElement.classList.contains('dark'));
+  await chooseTheme('Light');
+  assert.equal(window.localStorage.getItem('theme'), 'light');
+  assert.ok(document.documentElement.classList.contains('light'));
+  await chooseTheme('System');
+  assert.equal(window.localStorage.getItem('theme'), 'system');
+  await act(async () => { systemDark = true; updateMedia(); });
+  assert.ok(document.documentElement.classList.contains('dark'));
+  await act(async () => { systemDark = false; updateMedia(); });
+  assert.ok(document.documentElement.classList.contains('light'));
+});

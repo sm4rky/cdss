@@ -1,5 +1,7 @@
 import { Navigate, type RouteObject } from 'react-router-dom';
 import { ApplicationLayout } from '@/layouts/application-layout.tsx';
+import { RoleBasedLayout } from '@/layouts/role-based-layout';
+import { FocusedLayout } from '@/layouts/focused-layout';
 import { RequireClinician } from '@/guards/require-clinician.tsx';
 import { CalculatorSelectionPage } from '@/pages/calculator-selection-page.tsx';
 import { CalculatorQuestionPage } from '@/pages/calculator-question-page.tsx';
@@ -24,59 +26,78 @@ export const routes: RouteObject[] = [
     element: <ApplicationLayout />,
     children: [
       { index: true, element: <Navigate to="/calculators" replace /> },
-      { path: 'calculators', element: <CalculatorSelectionPage /> },
       {
-        path: 'calculators/:id/versions/:versionId/questions/:position',
-        element: <CalculatorQuestionPage />,
-      },
-      { path: 'results/:id', element: <CalculatorResultPage /> },
-      {
-        element: <RequireClinician />,
+        element: <FocusedLayout />,
         children: [
           {
-            path: 'calculators-management',
+            path: 'calculators/:id/versions/:versionId/questions/:position',
+            element: <CalculatorQuestionPage />,
+          },
+        ],
+      },
+      {
+        element: <RoleBasedLayout />,
+        children: [
+          { path: 'calculators', element: <CalculatorSelectionPage /> },
+          { path: 'results/:id', element: <CalculatorResultPage /> },
+          {
+            element: <RequireClinician />,
             children: [
-              { index: true, element: <CalculatorManagementPage /> },
               {
-                path: ':id',
+                path: 'calculators-management',
                 children: [
-                  { index: true, element: <CalculatorDetailsPage /> },
+                  { index: true, element: <CalculatorManagementPage /> },
                   {
-                    path: 'versions/:versionId',
+                    path: ':id',
                     children: [
-                      { index: true, element: <QuestionnaireVersionPage /> },
-                      { path: 'edit', element: <QuestionnaireBuilderPage /> },
+                      { index: true, element: <CalculatorDetailsPage /> },
                       {
-                        path: 'models/:modelId',
+                        path: 'versions/:versionId',
                         children: [
-                          { index: true, element: <ModelVersionPage /> },
-                          { path: 'edit', element: <ModelWeightEditorPage /> },
+                          {
+                            index: true,
+                            element: <QuestionnaireVersionPage />,
+                          },
+                          {
+                            path: 'edit',
+                            element: <QuestionnaireBuilderPage />,
+                          },
+                          {
+                            path: 'models/:modelId',
+                            children: [
+                              { index: true, element: <ModelVersionPage /> },
+                              {
+                                path: 'edit',
+                                element: <ModelWeightEditorPage />,
+                              },
+                            ],
+                          },
                         ],
                       },
                     ],
                   },
                 ],
               },
+              {
+                path: 'assessments',
+                children: [
+                  { index: true, element: <AssessmentHistoryPage /> },
+                  { path: ':id', element: <AssessmentDetailsPage /> },
+                ],
+              },
+              {
+                path: 'training',
+                children: [
+                  { index: true, element: <TrainingRunsPage /> },
+                  { path: 'new', element: <TrainingConfigurationPage /> },
+                  { path: ':id', element: <TrainingDetailsPage /> },
+                ],
+              },
             ],
           },
-          {
-            path: 'assessments',
-            children: [
-              { index: true, element: <AssessmentHistoryPage /> },
-              { path: ':id', element: <AssessmentDetailsPage /> },
-            ],
-          },
-          {
-            path: 'training',
-            children: [
-              { index: true, element: <TrainingRunsPage /> },
-              { path: 'new', element: <TrainingConfigurationPage /> },
-              { path: ':id', element: <TrainingDetailsPage /> },
-            ],
-          },
+          { path: '*', element: <NotFoundPage /> },
         ],
       },
-      { path: '*', element: <NotFoundPage /> },
     ],
   },
 ];
