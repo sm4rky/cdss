@@ -1,3 +1,4 @@
+﻿import { CognitoService } from '@/auth/cognito.service';
 import { Test } from '@nestjs/testing';
 import {
   FastifyAdapter,
@@ -15,6 +16,8 @@ describe('Public calculators endpoint', () => {
     const module = await Test.createTestingModule({
       imports: [CalculatorsModule],
     })
+      .overrideProvider(CognitoService)
+      .useValue({})
       .overrideProvider(PrismaService)
       .useValue({ calculator: { findMany: jest.fn().mockResolvedValue([]) } })
       .compile();
