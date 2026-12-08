@@ -24,4 +24,13 @@ export default defineConfig([
       }],
     },
   },
+  {
+    files: ['src/components/ui/{badge,button,tabs}.tsx'],
+    rules: {
+      'react-refresh/only-export-components': ['error', {
+        allowConstantExport: true,
+        allowExportNames: ['badgeVariants', 'buttonVariants', 'tabsListVariants'],
+      }],
+    },
+  },
 ])
