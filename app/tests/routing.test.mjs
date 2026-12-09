@@ -67,7 +67,7 @@ const publicRoutes = [
 const clinicianRoutes = [
   ['/calculators-management', 'Calculators management'],
   ['/calculators-management/c1', 'Calculator not found'],
-  ['/calculators-management/c1/versions/v1', 'Questionnaire version details'],
+  ['/calculators-management/c1/versions/v1', 'Questionnaire not found'],
   ['/calculators-management/c1/versions/v1/edit', 'Questionnaire builder'],
   ['/calculators-management/c1/versions/v1/models/m1', 'Model version details'],
   [
@@ -782,7 +782,7 @@ test('calculator details use breadcrumbs, lazy model loading and an empty questi
   assert.equal([...container.querySelectorAll('button')].find(el => el.textContent === 'Confirm').disabled, true);
   await clickTab('Questionnaire');
   assert.match(container.querySelector('[role="tabpanel"]:not([hidden])').textContent, /No questionnaires yet/);
-  assert.deepEqual([...container.querySelectorAll('th')].map(el => el.textContent), ['Version', 'Status', 'Publication', 'Created', 'Updated', 'Actions']);
+  assert.deepEqual([...container.querySelectorAll('th')].map(el => el.textContent), ['Version', 'Status', 'Publication', 'Model', 'Created', 'Updated', 'Actions']);
   assert.equal(container.querySelector('[aria-label="Search calculators"]'), null);
   assert.equal(container.querySelector('[aria-label="Next page"]'), null);
 });
@@ -846,6 +846,8 @@ test('publication loads models for the selected questionnaire, blocks drafts and
   assert.deepEqual(JSON.parse(managementRequests.find(config => config.method === 'put').data), { modelVersionId: modelId });
   await clickTab('Questionnaire');
   assert.equal(container.querySelector('tbody tr td:nth-child(3)').textContent, 'Published');
+  assert.equal(container.querySelector('tbody tr td:nth-child(4) a').textContent, 'v1');
+  assert.equal(container.querySelector('tbody tr td:nth-child(4) a').getAttribute('href'), `/calculators-management/${calculatorId}/versions/${versionId}/models/${modelId}`);
   await clickTab('Overview');
   await selectOption('publication-questionnaire', 'v2 · Ready');
   await waitFor(() => container.textContent.includes('No models available for this questionnaire.'));
@@ -854,6 +856,54 @@ test('publication loads models for the selected questionnaire, blocks drafts and
   await act(async () => [...container.querySelectorAll('button')].find(el => el.textContent === 'Unpublish').click());
   await waitFor(() => calculator.publication === null);
   assert.deepEqual(JSON.parse(managementRequests.filter(config => config.method === 'put').at(-1).data), { modelVersionId: null });
+});
+
+test('questionnaire publish dialog publishes a Ready model and updates the published model details', async () => {
+  role = 'CLINICIAN'; auth = authenticated();
+  let calculator = { ...detailFixture(), versions: [versionFixture()] };
+  managementTransport = async config => {
+    if (config.url.endsWith('/publication')) {
+      calculator = { ...calculator, publicModelVersionId: modelId, publication: { calculatorVersionId: versionId, version: 1, modelVersionId: modelId, modelVersion: 1 } };
+      return response(config, 200, calculator);
+    }
+    if (config.url.includes('/versions/')) return response(config, 200, { ...versionFixture(), questions: [], decisionOptions: [], modelVersions: [
+      { id: modelId, calculatorVersionId: versionId, version: 1, status: 'READY', source: 'MANUAL', parentModelId: null, trainingRunId: null, ...audit },
+      { id: calculatorId, calculatorVersionId: versionId, version: 2, status: 'DRAFT', source: 'MANUAL', parentModelId: null, trainingRunId: null, ...audit },
+    ] });
+    return response(config, 200, calculator);
+  };
+  await mount(`/calculators-management/${calculatorId}/versions/${versionId}`);
+  await waitFor(() => !!container.querySelector('[role="tab"]'));
+  assert.equal(container.querySelector('dt')?.textContent, 'Status');
+  await act(async () => [...container.querySelectorAll('button')].find(el => el.textContent === 'Publish').click());
+  await waitFor(() => !!document.querySelector('[role="dialog"]'));
+  const confirm = () => [...document.querySelectorAll('[role="dialog"] button')].find(el => el.textContent === 'Confirm');
+  assert.equal(confirm().disabled, true);
+  await act(async () => document.querySelector('#questionnaire-publish-model').click());
+  await waitFor(() => !!document.querySelector('[role="option"][aria-disabled="true"]'));
+  assert.equal([...document.querySelectorAll('[role="option"]')].find(el => el.textContent.startsWith('v2')).getAttribute('aria-disabled'), 'true');
+  await act(async () => [...document.querySelectorAll('[role="option"]')].find(el => el.textContent.startsWith('v1')).click());
+  await waitFor(() => !confirm().disabled);
+  await act(async () => confirm().click());
+  await waitFor(() => !document.querySelector('[role="dialog"]'));
+  assert.deepEqual(JSON.parse(managementRequests.find(config => config.method === 'put').data), { modelVersionId: modelId });
+  await waitFor(() => container.textContent.includes('Published model'));
+  const published = [...container.querySelectorAll('dt')].find(el => el.textContent === 'Published model');
+  assert.equal(published.nextElementSibling.textContent, 'v1');
+});
+
+test('draft questionnaire Edit links to the existing builder', async () => {
+  role = 'CLINICIAN'; auth = authenticated();
+  managementTransport = async config => response(config, 200, config.url.includes('/versions/')
+    ? { ...versionFixture(), status: 'DRAFT', questions: [], decisionOptions: [], modelVersions: [] }
+    : detailFixture());
+  await mount(`/calculators-management/${calculatorId}/versions/${versionId}`);
+  await waitFor(() => !!container.querySelector('[role="tab"]'));
+  const edit = [...container.querySelectorAll('a')].find(el => el.textContent.trim() === 'Edit');
+  assert.equal([...container.querySelectorAll('button')].some(el => el.textContent === 'Publish'), false);
+  assert.equal(edit.getAttribute('href'), `/calculators-management/${calculatorId}/versions/${versionId}/edit`);
+  await act(async () => edit.click());
+  await waitFor(() => router.state.location.pathname.endsWith('/edit'));
 });
 
 test('questionnaire table duplicates only Ready versions and creates empty drafts', async () => {

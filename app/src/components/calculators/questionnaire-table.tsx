@@ -14,34 +14,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from '@/components/ui/tooltip';
-
-const dateFormat = new Intl.DateTimeFormat('en-US', {
-  month: 'short',
-  day: 'numeric',
-  year: 'numeric',
-});
-const timestampFormat = new Intl.DateTimeFormat('en-US', {
-  dateStyle: 'full',
-  timeStyle: 'long',
-});
-function VersionDate({ value }: { value: string }) {
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={<time dateTime={value} tabIndex={0} />}
-        className="cursor-default text-xs text-muted-foreground"
-      >
-        {dateFormat.format(new Date(value))}
-      </TooltipTrigger>
-      <TooltipContent>{timestampFormat.format(new Date(value))}</TooltipContent>
-    </Tooltip>
-  );
-}
+import { DateWithTooltip } from '@/components/shared/date-with-tooltip';
 
 export function QuestionnaireTable({
   calculator,
@@ -83,6 +56,7 @@ export function QuestionnaireTable({
             <TableHead>Version</TableHead>
             <TableHead>Status</TableHead>
             <TableHead>Publication</TableHead>
+            <TableHead>Model</TableHead>
             <TableHead>Created</TableHead>
             <TableHead>Updated</TableHead>
             <TableHead className="w-12">
@@ -119,10 +93,20 @@ export function QuestionnaireTable({
                 )}
               </TableCell>
               <TableCell>
-                <VersionDate value={version.createdAt} />
+                {calculator.publication?.calculatorVersionId === version.id && (
+                  <Link
+                    className="font-medium text-primary hover:underline"
+                    to={`/calculators-management/${calculator.id}/versions/${version.id}/models/${calculator.publication.modelVersionId}`}
+                  >
+                    v{calculator.publication.modelVersion}
+                  </Link>
+                )}
               </TableCell>
               <TableCell>
-                <VersionDate value={version.updatedAt} />
+                <DateWithTooltip value={version.createdAt} />
+              </TableCell>
+              <TableCell>
+                <DateWithTooltip value={version.updatedAt} />
               </TableCell>
               <TableCell>
                 <Button
@@ -145,7 +129,7 @@ export function QuestionnaireTable({
           {!calculator.versions.length && (
             <TableRow>
               <TableCell
-                colSpan={6}
+                colSpan={7}
                 className="h-40 whitespace-normal text-center text-muted-foreground"
               >
                 No questionnaires yet. Create one to get started.
