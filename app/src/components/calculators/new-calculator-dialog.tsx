@@ -96,7 +96,7 @@ export function NewCalculatorDialog() {
               {form.formState.errors.root.message}
             </p>
           )}
-          <DialogFooter className="-mx-6 mt-8 -mb-6 bg-muted/20 px-6 py-4">
+          <DialogFooter className="mt-6">
             <Button
               type="button"
               variant="outline"

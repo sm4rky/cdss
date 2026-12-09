@@ -81,7 +81,7 @@ const clinicianRoutes = [
   ['/calculators-management/c1', 'Calculator not found'],
   ['/calculators-management/c1/versions/v1', 'Questionnaire not found'],
   ['/calculators-management/c1/versions/v1/edit', 'Questionnaire not found'],
-  ['/calculators-management/c1/versions/v1/models/m1', 'Model version details'],
+  ['/calculators-management/c1/versions/v1/models/m1', 'Model not found'],
   [
     '/calculators-management/c1/versions/v1/models/m1/edit',
     'Model weight editor',
@@ -114,6 +114,13 @@ const modelId = '86122e75-2bc8-4377-a782-df7600a11013';
 const audit = { createdAt: '2026-12-08T12:00:00Z', updatedAt: '2026-12-08T12:00:00Z', createdBy: calculatorId, updatedBy: calculatorId };
 function detailFixture() { return { id: calculatorId, name: 'Clinical score', publicModelVersionId: null, publication: null, versions: [], ...audit }; }
 function versionFixture() { return { id: versionId, calculatorId, version: 1, status: 'READY', ...audit }; }
+function modelFixture() {
+  return { id: modelId, calculatorVersionId: versionId, version: 1, status: 'READY', source: 'MANUAL', parentModelId: null, trainingRunId: null, ...audit,
+    questionRules: [
+      { questionId: calculatorId, weight: '60.00', scoringMethod: 'YES_NO', optionRules: [] },
+      { questionId: modelId, weight: '40.00', scoringMethod: 'SINGLE_OPTION', optionRules: [{ questionOptionId: calculatorId, weight: '1.250000' }, { questionOptionId: modelId, weight: '0.000000' }] },
+    ], decisionRules: [{ decisionOptionId: versionId, minScore: '0.0000' }] };
+}
 
 function pageText() {
   return container.querySelector('main h1')?.textContent ?? container.querySelector('main')?.textContent ?? '';
@@ -1148,4 +1155,116 @@ test('theme menu persists Light/Dark/System and responds to operating-system cha
   assert.ok(document.documentElement.classList.contains('dark'));
   await act(async () => { systemDark = false; updateMedia(); });
   assert.ok(document.documentElement.classList.contains('light'));
+});
+
+test('model details show metadata, breadcrumbs and scoring matched by ID in questionnaire order', async () => {
+  role = 'CLINICIAN'; auth = authenticated();
+  const extraId = '96122e75-2bc8-4377-a782-df7600a11013';
+  const model = { ...modelFixture(), parentModelId: extraId, questionRules: [...modelFixture().questionRules].reverse() };
+  const questionnaire = { ...editorFixture(), status: 'READY', modelVersions: [model, { ...model, id: extraId, version: 3 }],
+    questions: [...editorFixture().questions, { id: extraId, position: 3, prompt: 'Any severe symptom?', type: 'MULTI_SELECT', options: [{ id: extraId, position: 1, label: 'Dehydration' }] }] };
+  model.questionRules.push({ questionId: extraId, weight: '0', scoringMethod: 'ANY_SELECTED', optionRules: [] });
+  managementTransport = async config => response(config, 200, config.url.includes('/models/') ? model : config.url.includes('/versions/') ? questionnaire : { ...detailFixture(), publication: { calculatorVersionId: versionId, version: 1, modelVersionId: modelId, modelVersion: 1 } });
+  await mount(`/calculators-management/${calculatorId}/versions/${versionId}/models/${modelId}`);
+  await waitFor(() => !!container.querySelector('[role="tab"]'));
+  assert.equal(pageText(), 'Model v1');
+  assert.ok(container.querySelector('[aria-label="breadcrumb"]').textContent.includes('Model: v1'));
+  const basedOn = [...container.querySelectorAll('dt')].find(el => el.textContent === 'Based on').nextElementSibling.querySelector('a');
+  assert.equal(basedOn.textContent, 'v3');
+  assert.ok(basedOn.getAttribute('href').endsWith(`/models/${extraId}`));
+  assert.ok(container.textContent.includes('Published'));
+  assert.equal([...container.querySelectorAll('button')].some(el => el.textContent === 'Publish'), false);
+  assert.deepEqual([...container.querySelectorAll('[role="tab"]')].map(el => el.textContent), ['Overview']);
+  const section = container.querySelector('[aria-labelledby="model-questions-heading"]');
+  const rows = [...section.querySelector('ol').children];
+  assert.ok(rows[0].textContent.includes('First question'));
+  assert.ok(rows[0].textContent.includes('60%'));
+  assert.ok(rows[1].textContent.includes('40%'));
+  assert.deepEqual([...rows[1].querySelectorAll('tbody tr')].map(row => row.textContent), ['Cough1.25', 'Fever0']);
+  assert.ok(rows[2].textContent.includes('Any selected'));
+  assert.equal(rows[2].querySelector('table'), null);
+  assert.ok(rows[2].textContent.includes('Dehydration'));
+  const decisions = container.querySelector('[aria-label="Decision thresholds"]');
+  assert.equal(decisions.tagName, 'OL');
+  assert.ok(decisions.textContent.includes('Review required'));
+  assert.ok(decisions.textContent.includes('Minimum score: 0'));
+});
+
+test('Draft models show Edit and missing scoring without duplicate or publish; trained Ready models cannot duplicate', async () => {
+  role = 'CLINICIAN'; auth = authenticated();
+  let model = { ...modelFixture(), status: 'DRAFT', questionRules: [], decisionRules: [] };
+  managementTransport = async config => response(config, 200, config.url.includes('/models/') ? model : config.url.includes('/versions/') ? { ...editorFixture(), status: 'READY' } : detailFixture());
+  const path = `/calculators-management/${calculatorId}/versions/${versionId}/models/${modelId}`;
+  await mount(path);
+  await waitFor(() => !!container.querySelector('[role="tab"]'));
+  assert.equal([...container.querySelectorAll('a')].find(el => el.textContent.trim() === 'Edit').getAttribute('href'), `${path}/edit`);
+  assert.equal([...container.querySelectorAll('button')].some(el => /Publish|Duplicate/.test(el.textContent)), false);
+  assert.ok(container.textContent.includes('Scoring not configured'));
+  assert.ok(container.querySelector('[aria-label="Decision thresholds"]').textContent.includes('Not configured'));
+  model = { ...model, status: 'READY', source: 'TRAINING', trainingRunId: calculatorId };
+  await act(async () => { await client.invalidateQueries(); });
+  await waitFor(() => container.textContent.includes('View training run'));
+  await clickTab('Overview');
+  assert.equal([...container.querySelectorAll('button')].some(el => el.textContent.includes('Duplicate as new draft')), false);
+  assert.ok(container.querySelector(`a[href="/training/${calculatorId}"]`));
+});
+
+test('model duplicate remains a placeholder without requests or navigation', async () => {
+  role = 'CLINICIAN'; auth = authenticated();
+  managementTransport = async config => response(config, 200, config.url.includes('/models/') ? modelFixture() : config.url.includes('/versions/') ? { ...editorFixture(), status: 'READY' } : detailFixture());
+  const path = `/calculators-management/${calculatorId}/versions/${versionId}/models/${modelId}`;
+  await mount(path);
+  const button = () => [...container.querySelectorAll('button')].find(el => el.textContent.includes('Duplicate as new draft'));
+  await waitFor(() => !!button());
+  await act(async () => button().click());
+  assert.equal(router.state.location.pathname, path);
+  assert.equal(managementRequests.some(config => config.method !== 'get'), false);
+});
+
+test('model Publish confirms the current model, preserves errors and refreshes publication', async () => {
+  role = 'CLINICIAN'; auth = authenticated();
+  let calculator = detailFixture();
+  let fail = true;
+  managementTransport = async config => {
+    if (config.url.endsWith('/publication')) {
+      if (fail) return response(config, 409, { message: 'Model is no longer Ready.' });
+      calculator = { ...calculator, publicModelVersionId: modelId, publication: { calculatorVersionId: versionId, version: 1, modelVersionId: modelId, modelVersion: 1 } };
+      return response(config, 200, calculator);
+    }
+    return response(config, 200, config.url.includes('/models/') ? modelFixture() : config.url.includes('/versions/') ? { ...editorFixture(), status: 'READY' } : calculator);
+  };
+  await mount(`/calculators-management/${calculatorId}/versions/${versionId}/models/${modelId}`);
+  const publish = () => [...container.querySelectorAll('button')].find(el => el.textContent === 'Publish');
+  await waitFor(() => !!publish());
+  await act(async () => publish().click());
+  await waitFor(() => !!document.querySelector('[role="dialog"]'));
+  const confirm = () => [...document.querySelectorAll('[role="dialog"] button')].find(el => el.textContent === 'Confirm');
+  await act(async () => confirm().click());
+  await waitFor(() => document.querySelector('[role="dialog"] [role="alert"]')?.textContent.includes('Model is no longer Ready.'));
+  assert.equal(publish().textContent, 'Publish');
+  await waitFor(() => !confirm().disabled);
+  fail = false;
+  await act(async () => confirm().click());
+  await waitFor(() => !document.querySelector('[role="dialog"]'));
+  await waitFor(() => container.textContent.includes('Published'));
+  assert.equal(publish(), undefined);
+  assert.deepEqual(JSON.parse(managementRequests.filter(config => config.method === 'put').at(-1).data), { modelVersionId: modelId });
+});
+
+test('model details handle invalid IDs, missing models, access errors and retry', async () => {
+  role = 'CLINICIAN'; auth = authenticated();
+  let status = 403;
+  managementTransport = async config => config.url.includes('/models/') ? response(config, status, status === 200 ? modelFixture() : { message: 'Model unavailable.' }) : response(config, 200, config.url.includes('/versions/') ? { ...editorFixture(), status: 'READY' } : detailFixture());
+  await mount('/calculators-management/c1/versions/v1/models/m1');
+  assert.equal(pageText(), 'Model not found');
+  assert.equal(managementRequests.length, 0);
+  const path = `/calculators-management/${calculatorId}/versions/${versionId}/models/${modelId}`;
+  await navigate(path);
+  await waitFor(() => container.querySelector('[role="alert"]')?.textContent.includes('Forbidden'));
+  status = 200;
+  await act(async () => [...container.querySelectorAll('button')].find(el => el.textContent === 'Try again').click());
+  await waitFor(() => !!container.querySelector('[role="tab"]'));
+  status = 404;
+  await navigate(path.replace(modelId, calculatorId));
+  await waitFor(() => pageText() === 'Model not found');
 });
