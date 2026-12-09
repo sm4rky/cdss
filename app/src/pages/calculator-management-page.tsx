@@ -96,8 +96,7 @@ export function CalculatorManagementPage() {
             Calculators management
           </h1>
           <p className="max-w-3xl text-sm leading-6 text-muted-foreground">
-            Create calculators with questionnaires and scoring models, then
-            publish them for users.
+            Manage questionnaires, scoring models, and calculator publication.
           </p>
         </div>
         <NewCalculatorDialog />

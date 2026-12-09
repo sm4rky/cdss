@@ -73,7 +73,11 @@ export function QuestionnairePublishDialog({
         }
       }}
     >
-      <DialogTrigger render={<Button />}>Publish</DialogTrigger>
+      <DialogTrigger
+        render={<Button className="h-auto min-h-10 px-4 py-2" />}
+      >
+        Publish
+      </DialogTrigger>
       <DialogContent showCloseButton={!publish.isPending}>
         <DialogHeader>
           <DialogTitle>

@@ -105,8 +105,7 @@ export function QuestionnaireVersionPage() {
               : 'Questionnaire details'}
           </h1>
           <p className="text-sm leading-6 text-muted-foreground">
-            Review the questions, decision options, and model versions for this
-            questionnaire.
+            Review questions, decisions, and scoring models.
           </p>
         </header>
       </div>
@@ -133,13 +132,13 @@ export function QuestionnaireVersionPage() {
           <div className="border-b">
             <TabsList
               variant="line"
-              className="gap-6 p-0 group-data-horizontal/tabs:h-12"
+              className="gap-2 p-0 group-data-horizontal/tabs:h-12"
             >
               {['Overview', 'Models'].map((tab) => (
                 <TabsTrigger
                   key={tab}
                   value={tab.toLowerCase()}
-                  className="h-12 flex-none rounded-none px-0 after:bg-primary group-data-horizontal/tabs:after:bottom-0"
+                  className="h-12 flex-none rounded-none px-3 after:bg-primary group-data-horizontal/tabs:after:bottom-0"
                 >
                   {tab}
                 </TabsTrigger>
@@ -156,6 +155,7 @@ export function QuestionnaireVersionPage() {
                   {questionnaire.status === 'DRAFT' && (
                     <Button
                       variant="outline"
+                      className="h-auto min-h-10 gap-2 px-4 py-2"
                       nativeButton={false}
                       render={
                         <Link
@@ -174,6 +174,7 @@ export function QuestionnaireVersionPage() {
                   {questionnaire.status === 'READY' && (
                     <Button
                       variant="outline"
+                      className="h-auto min-h-10 gap-2 px-4 py-2"
                       disabled={duplicate.isPending}
                       onClick={() => void duplicateAsDraft()}
                     >

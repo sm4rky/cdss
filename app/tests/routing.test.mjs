@@ -1053,6 +1053,7 @@ test('Ready questionnaire details duplicate as a draft, handle failure and open 
   fail = false;
   await act(async () => button().click());
   await waitFor(() => !!finish);
+  await waitFor(() => [...container.querySelectorAll('button')].some(el => el.textContent.includes('Duplicating')));
   const pending = [...container.querySelectorAll('button')].find(el => el.textContent.includes('Duplicating'));
   assert.equal(pending.disabled, true);
   await act(async () => pending.click());

@@ -62,17 +62,17 @@ export function CalculatorDetailsPage() {
           <div className="border-b">
             <TabsList
               variant="line"
-              className="gap-6 p-0 group-data-horizontal/tabs:h-12"
+              className="gap-2 p-0 group-data-horizontal/tabs:h-12"
             >
               <TabsTrigger
                 value="overview"
-                className="h-12 flex-none rounded-none px-0 after:bg-primary group-data-horizontal/tabs:after:bottom-0"
+                className="h-12 flex-none rounded-none px-3 after:bg-primary group-data-horizontal/tabs:after:bottom-0"
               >
                 Overview
               </TabsTrigger>
               <TabsTrigger
                 value="questionnaire"
-                className="h-12 flex-none rounded-none px-0 after:bg-primary group-data-horizontal/tabs:after:bottom-0"
+                className="h-12 flex-none rounded-none px-3 after:bg-primary group-data-horizontal/tabs:after:bottom-0"
               >
                 Questionnaire
               </TabsTrigger>
