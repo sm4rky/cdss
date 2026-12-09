@@ -63,7 +63,7 @@ const publicRoutes = [
   ['/results/a1', 'Calculator result'],
 ];
 const clinicianRoutes = [
-  ['/calculators-management', 'Calculator management'],
+  ['/calculators-management', 'Calculators management'],
   ['/calculators-management/c1', 'Calculator details'],
   ['/calculators-management/c1/versions/v1', 'Questionnaire version details'],
   ['/calculators-management/c1/versions/v1/edit', 'Questionnaire builder'],
@@ -92,6 +92,8 @@ let container;
 let transport;
 let publicTransport;
 let publicRequests;
+let managementRequests;
+let managementTransport;
 
 function pageText() {
   return container.querySelector('main h1')?.textContent ?? container.querySelector('main')?.textContent ?? '';
@@ -169,6 +171,11 @@ beforeEach(() => {
   updateMedia();
   requests = [];
   publicRequests = [];
+  managementRequests = [];
+  managementTransport = async config => response(config, 200, {
+    items: [], total: 0, page: config.params.page, pageSize: config.params.pageSize,
+    totalPages: 0, counts: { all: 0, published: 0, unpublished: 0 },
+  });
   publicTransport = async (config) => response(config, 200, []);
   loginCalls = 0;
   silentCalls = 0;
@@ -193,6 +200,10 @@ beforeEach(() => {
       role,
     });
   apiClient.defaults.adapter = (config) => {
+    if (config.url === '/calculators') {
+      managementRequests.push(config);
+      return managementTransport(config);
+    }
     if (config.url === '/calculators/public') {
       publicRequests.push(config);
       return publicTransport(config);
@@ -635,6 +646,101 @@ test('public sign-in preserves the current location through the existing OIDC fl
   assert.equal(loginCalls, 1);
   assert.deepEqual(options, { state: { returnTo: '/results/a1?view=details#summary' } });
   assert.equal(requests.length, 0);
+});
+
+test('management table renders publication versions and leaves unpublished cells empty', async () => {
+  role = 'CLINICIAN'; auth = authenticated();
+  const id = '66122e75-2bc8-4377-a782-df7600a11013';
+  const item = { id, name: 'Clinical score', publicModelVersionId: null, publication: null,
+    createdAt: '2026-12-08T12:00:00Z', updatedAt: '2026-12-08T12:00:00Z', createdBy: id, updatedBy: id };
+  managementTransport = async config => response(config, 200, {
+    items: [item, { ...item, id: '76122e75-2bc8-4377-a782-df7600a11013', name: 'Published score', publicModelVersionId: id,
+      publication: { modelVersionId: id, modelVersion: 3, calculatorVersionId: id, version: 2 } }],
+    total: 2, page: 1, pageSize: 10, totalPages: 1, counts: { all: 2, published: 1, unpublished: 1 },
+  });
+  await mount('/calculators-management');
+  await waitFor(() => container.querySelectorAll('tbody tr').length === 2);
+  assert.equal(pageText(), 'Calculators management');
+  assert.deepEqual([...container.querySelectorAll('th')].map(el => el.textContent), ['Calculator', 'Publication', 'Questionnaire', 'Model', 'Updated']);
+  const rows = container.querySelectorAll('tbody tr');
+  assert.deepEqual([...rows[0].querySelectorAll('td')].slice(1, 4).map(el => el.textContent), ['', '', '']);
+  assert.deepEqual([...rows[1].querySelectorAll('td')].slice(1, 4).map(el => el.textContent), ['Published', 'v2', 'v3']);
+  assert.ok(rows[1].querySelector('.text-green-600'));
+  assert.ok(rows[0].querySelector('time[datetime="2026-12-08T12:00:00Z"]'));
+  assert.ok(container.querySelector('[data-slot="table-container"]').classList.contains('overflow-x-auto'));
+  assert.equal(requests.length, 1, 'reuse the role lookup from the guard');
+});
+
+test('management filters, sorting and pagination send backend query parameters', async () => {
+  role = 'CLINICIAN'; auth = authenticated();
+  managementTransport = async config => response(config, 200, {
+    items: [], total: 21, page: config.params.page, pageSize: config.params.pageSize,
+    totalPages: 3, counts: { all: 31, published: 21, unpublished: 10 },
+  });
+  await mount('/calculators-management');
+  await waitFor(() => container.querySelector('[aria-label="Next page"]')?.disabled === false);
+  assert.equal(managementRequests.at(-1).params.sortBy, 'updatedAt');
+  await act(async () => container.querySelector('[aria-label="Next page"]').click());
+  await waitFor(() => managementRequests.at(-1).params.page === 2);
+  await waitFor(() => [...container.querySelectorAll('[aria-pressed]')].some(el => el.textContent === 'Published21'));
+  await act(async () => [...container.querySelectorAll('[aria-pressed]')].find(el => el.textContent === 'Published21').click());
+  await waitFor(() => managementRequests.at(-1).params.publication === 'published');
+  assert.equal(managementRequests.at(-1).params.page, 1);
+  await act(async () => container.querySelector('th button').click());
+  await waitFor(() => managementRequests.at(-1).params.sortBy === 'name');
+  assert.equal(managementRequests.at(-1).params.sortOrder, 'asc');
+  await act(async () => container.querySelector('th button').click());
+  await waitFor(() => managementRequests.at(-1).params.sortOrder === 'desc');
+  const input = container.querySelector('[aria-label="Search calculators"]');
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(input, '  Heart  ');
+    input.dispatchEvent(new window.Event('input', { bubbles: true }));
+  });
+  await waitFor(() => managementRequests.at(-1).params.search === 'Heart');
+  assert.equal(managementRequests.at(-1).params.page, 1);
+  await waitFor(() => container.querySelector('[aria-label="Publication filters"]').textContent.includes('All31'));
+  assert.match(container.querySelector('[aria-label="Publication filters"]').textContent, /All31/);
+});
+
+test('management shows backend errors and retries the list', async () => {
+  role = 'CLINICIAN'; auth = authenticated();
+  let failed = true;
+  managementTransport = async config => failed
+    ? response(config, 403, { message: 'Forbidden' })
+    : response(config, 200, { items: [], total: 0, page: 1, pageSize: 10, totalPages: 0, counts: { all: 0, published: 0, unpublished: 0 } });
+  await mount('/calculators-management');
+  await waitFor(() => !!container.querySelector('[role="alert"]'));
+  assert.match(container.querySelector('[role="alert"]').textContent, /Forbidden/);
+  failed = false;
+  await act(async () => [...container.querySelectorAll('button')].find(el => el.textContent === 'Try again').click());
+  await waitFor(() => container.textContent.includes('No calculators yet.'));
+});
+
+test('new calculator keeps the name after field validation fails and supports retry', async () => {
+  role = 'CLINICIAN'; auth = authenticated();
+  let failSave = true;
+  const id = '66122e75-2bc8-4377-a782-df7600a11013';
+  const listTransport = managementTransport;
+  managementTransport = async config => {
+    if (config.method !== 'post') return listTransport(config);
+    if (failSave) return response(config, 400, { field: 'name', message: 'Choose another name.' });
+    return response(config, 201, { id, name: 'New score', publicModelVersionId: null, publication: null, versions: [], createdAt: '2026-12-08T12:00:00Z', updatedAt: '2026-12-08T12:00:00Z', createdBy: id, updatedBy: id });
+  };
+  await mount('/calculators-management');
+  await waitFor(() => container.textContent.includes('No calculators yet.'));
+  await act(async () => [...container.querySelectorAll('button')].find(el => el.textContent === 'New calculator').click());
+  const input = document.querySelector('#calculator-name');
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(input, 'New score');
+    input.dispatchEvent(new window.Event('input', { bubbles: true }));
+    input.closest('form').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+  });
+  await waitFor(() => document.body.textContent.includes('Choose another name.'));
+  assert.equal(input.value, 'New score');
+  assert.equal(input.getAttribute('aria-invalid'), 'true');
+  failSave = false;
+  await act(async () => input.closest('form').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })));
+  await waitFor(() => router.state.location.pathname === `/calculators-management/${id}`);
 });
 
 test('theme menu persists Light/Dark/System and responds to operating-system changes', async () => {

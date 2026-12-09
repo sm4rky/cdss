@@ -5,7 +5,7 @@ import { getOrEnsureCurrentUser } from '@/api/auth.api';
 
 export const currentUserQueryKey = ['auth', 'me'] as const;
 
-export function useCurrentUser() {
+export function useCurrentUser(refetchOnMount = true) {
   const auth = useAuth();
   const user = auth.user;
 
@@ -13,6 +13,7 @@ export function useCurrentUser() {
     queryKey: [...currentUserQueryKey, user?.profile.sub],
     enabled: !auth.isLoading && auth.isAuthenticated && !!user?.access_token,
     staleTime: 0,
+    refetchOnMount,
     gcTime: 5 * 60_000,
     retry: false,
 

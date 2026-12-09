@@ -34,7 +34,7 @@ export const calculatorManagementKeys = {
 };
 function useManagementAccess() {
   const auth = useAuth();
-  const currentUser = useCurrentUser();
+  const currentUser = useCurrentUser(false);
   return {
     token: auth.user?.access_token ?? '',
     subject: auth.user?.profile.sub ?? 'anonymous',
