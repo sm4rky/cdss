@@ -13,6 +13,18 @@ globalThis.localStorage = dom.window.localStorage;
 globalThis.HTMLElement = dom.window.HTMLElement;
 globalThis.Element = dom.window.Element;
 globalThis.Node = dom.window.Node;
+// dnd-kit uses Node's AbortController here; bridge its signals to JSDOM's realm.
+// Keep Node globals intact because React Router's Request needs native signals.
+const addDOMListener = dom.window.EventTarget.prototype.addEventListener;
+dom.window.EventTarget.prototype.addEventListener = function(type, listener, options) {
+  if (options?.signal && !(options.signal instanceof dom.window.AbortSignal)) {
+    const controller = new dom.window.AbortController();
+    if (options.signal.aborted) controller.abort();
+    else options.signal.addEventListener('abort', () => controller.abort(), { once: true });
+    options = { ...options, signal: controller.signal };
+  }
+  return addDOMListener.call(this, type, listener, options);
+};
 globalThis.FormData = dom.window.FormData;
 globalThis.getComputedStyle = dom.window.getComputedStyle;
 globalThis.requestAnimationFrame = dom.window.requestAnimationFrame.bind(dom.window);
@@ -68,7 +80,7 @@ const clinicianRoutes = [
   ['/calculators-management', 'Calculators management'],
   ['/calculators-management/c1', 'Calculator not found'],
   ['/calculators-management/c1/versions/v1', 'Questionnaire not found'],
-  ['/calculators-management/c1/versions/v1/edit', 'Questionnaire builder'],
+  ['/calculators-management/c1/versions/v1/edit', 'Questionnaire not found'],
   ['/calculators-management/c1/versions/v1/models/m1', 'Model version details'],
   [
     '/calculators-management/c1/versions/v1/models/m1/edit',
@@ -759,6 +771,113 @@ async function changeInput(input, value) {
     input.dispatchEvent(new window.Event('input', { bubbles: true }));
   });
 }
+
+async function changeTextarea(input, value) {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set.call(input, value);
+    input.dispatchEvent(new window.Event('input', { bubbles: true }));
+  });
+}
+
+function editorFixture() {
+  return { ...versionFixture(), status: 'DRAFT', modelVersions: [],
+    questions: [
+      { id: calculatorId, prompt: 'First question', type: 'YES_NO', position: 1, options: [] },
+      { id: modelId, prompt: 'Choose symptoms', type: 'SINGLE_SELECT', position: 2, options: [
+        { id: calculatorId, label: 'Cough', position: 1 },
+        { id: modelId, label: 'Fever', position: 2 },
+      ] },
+    ], decisionOptions: [{ id: versionId, label: 'Review required', position: 1 }] };
+}
+
+function mockEditor(initial = editorFixture(), failConfirm = false) {
+  let value = initial;
+  managementTransport = async config => {
+    if (config.url.endsWith('/questionnaire') && config.method === 'put') {
+      const body = JSON.parse(config.data);
+      const withId = item => ({ ...item, id: item.id ?? crypto.randomUUID() });
+      value = { ...value, questions: body.questions.map(item => ({ ...withId(item), options: item.options.map(withId) })), decisionOptions: body.decisionOptions.map(withId) };
+      return response(config, 200, value);
+    }
+    if (config.url.endsWith('/confirm')) {
+      if (failConfirm) return response(config, 409, { message: 'Confirmation failed. Try again.' });
+      value = { ...value, status: 'READY' };
+      return response(config, 200, value);
+    }
+    return response(config, 200, config.url.includes('/versions/') ? value : { ...detailFixture(), versions: [value] });
+  };
+}
+
+test('questionnaire editor saves a draft with preserved IDs and continuous positions after removing a question', async () => {
+  role = 'CLINICIAN'; auth = authenticated(); mockEditor();
+  await mount(`/calculators-management/${calculatorId}/versions/${versionId}/edit`);
+  await waitFor(() => !!container.querySelector('textarea'));
+  assert.equal(container.querySelector('[aria-label="breadcrumb"]'), null);
+  await act(async () => container.querySelector('[aria-label="Remove question 1"]').click());
+  await changeTextarea(container.querySelector('textarea'), 'Updated prompt');
+  await act(async () => [...container.querySelectorAll('button')].find(el => el.textContent === 'Save as draft').click());
+  await waitFor(() => router.state.location.pathname === `/calculators-management/${calculatorId}/versions/${versionId}`);
+  const body = JSON.parse(managementRequests.find(config => config.method === 'put').data);
+  assert.deepEqual(body.questions, [{ ...editorFixture().questions[1], prompt: 'Updated prompt', position: 1 }]);
+  assert.deepEqual(body.decisionOptions, editorFixture().decisionOptions);
+  assert.equal(managementRequests.some(config => config.url.endsWith('/confirm')), false);
+});
+
+test('questionnaire editor blocks incomplete confirmation and saves before confirming valid content', async () => {
+  role = 'CLINICIAN'; auth = authenticated(); mockEditor();
+  await mount(`/calculators-management/${calculatorId}/versions/${versionId}/edit`);
+  await waitFor(() => !!container.querySelector('textarea'));
+  await act(async () => container.querySelector('[aria-label="Remove question 2 option 2"]').click());
+  await act(async () => [...container.querySelectorAll('button')].find(el => el.textContent === 'Confirm').click());
+  assert.ok(container.textContent.includes('Add at least two options.'));
+  assert.equal(managementRequests.some(config => config.method === 'put'), false);
+  await act(async () => [...container.querySelectorAll('button')].find(el => el.textContent === 'Add option').click());
+  await changeInput(container.querySelector('[aria-label="Question 2 option 2"]'), 'Fever');
+  await act(async () => [...container.querySelectorAll('button')].find(el => el.textContent === 'Confirm').click());
+  await waitFor(() => router.state.location.pathname === `/calculators-management/${calculatorId}/versions/${versionId}`);
+  const writes = managementRequests.filter(config => config.method !== 'get');
+  assert.ok(writes[0].url.endsWith('/questionnaire'));
+  assert.ok(writes[1].url.endsWith('/confirm'));
+  await waitFor(() => container.textContent.includes('Ready'));
+});
+
+test('questionnaire editor keeps newly saved IDs when retrying after confirmation failure', async () => {
+  role = 'CLINICIAN'; auth = authenticated(); mockEditor(editorFixture(), true);
+  await mount(`/calculators-management/${calculatorId}/versions/${versionId}/edit`);
+  await waitFor(() => !!container.querySelector('textarea'));
+  await act(async () => [...container.querySelectorAll('button')].find(el => el.textContent === 'Add question').click());
+  await changeTextarea(container.querySelectorAll('textarea')[2], 'New question');
+  await act(async () => [...container.querySelectorAll('button')].find(el => el.textContent === 'Confirm').click());
+  await waitFor(() => container.textContent.includes('Confirmation failed. Try again.'));
+  const savedId = container.querySelectorAll('textarea')[2].id.replace('prompt-', '');
+  assert.ok(/^[0-9a-f-]{36}$/.test(savedId));
+  await act(async () => [...container.querySelectorAll('button')].find(el => el.textContent === 'Confirm').click());
+  await waitFor(() => managementRequests.filter(config => config.method === 'put').length === 2);
+  const writes = managementRequests.filter(config => config.method === 'put');
+  assert.equal(JSON.parse(writes[0].data).questions[2].id, undefined);
+  assert.equal(JSON.parse(writes[1].data).questions[2].id, savedId);
+  await waitFor(() => container.textContent.includes('Confirmation failed. Try again.'));
+});
+
+test('questionnaire editor Cancel handles unsaved changes without writing and Ready versions cannot be edited', async () => {
+  role = 'CLINICIAN'; auth = authenticated(); mockEditor();
+  await mount(`/calculators-management/${calculatorId}/versions/${versionId}/edit`);
+  await waitFor(() => !!container.querySelector('textarea'));
+  await changeTextarea(container.querySelector('textarea'), 'Unsaved prompt');
+  await act(async () => [...container.querySelectorAll('button')].find(el => el.textContent === 'Cancel').click());
+  await waitFor(() => !!document.querySelector('[role="dialog"]'));
+  await act(async () => [...document.querySelectorAll('[role="dialog"] button')].find(el => el.textContent === 'Keep editing').click());
+  assert.equal(container.querySelector('textarea').value, 'Unsaved prompt');
+  await act(async () => [...container.querySelectorAll('button')].find(el => el.textContent === 'Cancel').click());
+  await act(async () => [...document.querySelectorAll('[role="dialog"] button')].find(el => el.textContent === 'Discard changes').click());
+  await waitFor(() => !router.state.location.pathname.endsWith('/edit'));
+  assert.equal(managementRequests.some(config => config.method !== 'get'), false);
+  mockEditor({ ...editorFixture(), status: 'READY' });
+  client.clear();
+  await navigate(`/calculators-management/${calculatorId}/versions/${versionId}/edit`);
+  await waitFor(() => pageText() === 'Questionnaire v1 is Ready');
+  assert.equal(container.querySelector('textarea'), null);
+});
 async function clickTab(label) {
   await act(async () => [...container.querySelectorAll('[role="tab"]')].find(el => el.textContent === label).click());
 }
@@ -900,10 +1019,49 @@ test('draft questionnaire Edit links to the existing builder', async () => {
   await mount(`/calculators-management/${calculatorId}/versions/${versionId}`);
   await waitFor(() => !!container.querySelector('[role="tab"]'));
   const edit = [...container.querySelectorAll('a')].find(el => el.textContent.trim() === 'Edit');
+  assert.equal([...container.querySelectorAll('button')].some(el => el.textContent.includes('Duplicate as new draft')), false);
   assert.equal([...container.querySelectorAll('button')].some(el => el.textContent === 'Publish'), false);
   assert.equal(edit.getAttribute('href'), `/calculators-management/${calculatorId}/versions/${versionId}/edit`);
   await act(async () => edit.click());
   await waitFor(() => router.state.location.pathname.endsWith('/edit'));
+});
+
+test('Ready questionnaire details duplicate as a draft, handle failure and open the new editor', async () => {
+  role = 'CLINICIAN'; auth = authenticated();
+  const draftId = '96122e75-2bc8-4377-a782-df7600a11013';
+  let fail = true;
+  let finish;
+  const source = { ...editorFixture(), status: 'READY' };
+  const draft = { ...source, id: draftId, version: 2, status: 'DRAFT' };
+  managementTransport = async config => {
+    if (config.method === 'post') {
+      if (fail) return response(config, 409, { message: 'Please try again.' });
+      await new Promise(resolve => { finish = resolve; });
+      return response(config, 201, draft);
+    }
+    if (config.url.includes('/versions/')) return response(config, 200, config.url.endsWith(draftId) ? draft : source);
+    return response(config, 200, { ...detailFixture(), versions: [source] });
+  };
+  const details = `/calculators-management/${calculatorId}/versions/${versionId}`;
+  await mount(details);
+  const button = () => [...container.querySelectorAll('button')].find(el => el.textContent.includes('Duplicate as new draft'));
+  await waitFor(() => !!button());
+  await act(async () => button().click());
+  await waitFor(() => document.body.textContent.includes('Questionnaire could not be duplicated.'));
+  assert.equal(router.state.location.pathname, details);
+  assert.equal(button().disabled, false);
+  fail = false;
+  await act(async () => button().click());
+  await waitFor(() => !!finish);
+  const pending = [...container.querySelectorAll('button')].find(el => el.textContent.includes('Duplicating'));
+  assert.equal(pending.disabled, true);
+  await act(async () => pending.click());
+  assert.equal(managementRequests.filter(config => config.method === 'post').length, 2);
+  await act(async () => finish());
+  await waitFor(() => router.state.location.pathname === `/calculators-management/${calculatorId}/versions/${draftId}/edit`);
+  await waitFor(() => pageText() === 'Edit questionnaire v2');
+  assert.deepEqual(JSON.parse(managementRequests.filter(config => config.method === 'post').at(-1).data), { sourceVersionId: versionId });
+  assert.equal(container.querySelector('textarea').value, source.questions[0].prompt);
 });
 
 test('questionnaire table duplicates only Ready versions and creates empty drafts', async () => {

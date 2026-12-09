@@ -1,8 +1,10 @@
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { CircleCheck, Copy, MoreHorizontal, Pencil } from 'lucide-react';
+import { toast } from 'sonner';
 import { z } from 'zod';
 import {
   useCalculator,
+  useCreateQuestionnaire,
   useQuestionnaire,
 } from '@/hooks/use-calculator-management';
 import { getCalculatorApiError } from '@/lib/calculator-api-error';
@@ -51,6 +53,22 @@ export function QuestionnaireVersionPage() {
   const query = useQuestionnaire(valid ? id : '', valid ? versionId : '');
   const questionnaire = query.data;
   const calculator = calculatorQuery.data;
+  const duplicate = useCreateQuestionnaire(valid ? id : '');
+  const navigate = useNavigate();
+  async function duplicateAsDraft() {
+    if (questionnaire?.status !== 'READY' || duplicate.isPending) return;
+    try {
+      const created = await duplicate.mutateAsync({
+        sourceVersionId: questionnaire.id,
+      });
+      toast.success('Questionnaire duplicated as a new draft.');
+      navigate(`/calculators-management/${id}/versions/${created.id}/edit`);
+    } catch (cause) {
+      toast.error('Questionnaire could not be duplicated.', {
+        description: getCalculatorApiError(cause).messages.join(' '),
+      });
+    }
+  }
   const failure = query.error
     ? getCalculatorApiError(query.error)
     : calculatorQuery.error
@@ -153,10 +171,18 @@ export function QuestionnaireVersionPage() {
                       Edit
                     </Button>
                   )}
-                  <Button variant="outline">
-                    <Copy className="size-4" strokeWidth={1.5} aria-hidden />
-                    Duplicate as new draft
-                  </Button>
+                  {questionnaire.status === 'READY' && (
+                    <Button
+                      variant="outline"
+                      disabled={duplicate.isPending}
+                      onClick={() => void duplicateAsDraft()}
+                    >
+                      <Copy className="size-4" strokeWidth={1.5} aria-hidden />
+                      {duplicate.isPending
+                        ? 'Duplicating…'
+                        : 'Duplicate as new draft'}
+                    </Button>
+                  )}
                   {questionnaire.status === 'READY' && (
                     <QuestionnairePublishDialog
                       calculator={calculator}
