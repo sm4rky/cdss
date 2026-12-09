@@ -10,6 +10,7 @@ import { authConfig } from '@/config/auth.config.ts';
 import type { User } from 'oidc-client-ts';
 import { getPostLoginDestination } from '@/lib/auth-callback.ts';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { Toaster } from '@/components/ui/sonner';
 
 function onSigninCallback(user: User | undefined) {
   // Replace the callback URL so Back skips the used sign-in code.
@@ -25,6 +26,7 @@ createRoot(document.getElementById('root')!).render(
         <QueryClientProvider client={queryClient}>
           <TooltipProvider>
             <App />
+            <Toaster position="bottom-right" closeButton />
           </TooltipProvider>
         </QueryClientProvider>
       </ThemeProvider>

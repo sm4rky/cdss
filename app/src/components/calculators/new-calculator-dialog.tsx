@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
+import { toast } from 'sonner';
 import { useCreateCalculator } from '@/hooks/use-calculator-management';
 import {
   calculatorNameSchema,
@@ -32,6 +33,7 @@ export function NewCalculatorDialog() {
     form.clearErrors('root');
     try {
       const calculator = await create.mutateAsync(values);
+      toast.success('Calculator created.');
       navigate(`/calculators-management/${calculator.id}`);
     } catch (cause) {
       const failure = getCalculatorApiError(cause);
