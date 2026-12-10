@@ -1,7 +1,7 @@
-﻿import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useAuth } from "react-oidc-context";
-import { useCurrentUser } from "@/hooks/use-current-user";
-import * as api from "@/api/assessments.api";
+﻿import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useAuth } from 'react-oidc-context';
+import { useCurrentUser } from '@/hooks/use-current-user';
+import * as api from '@/api/assessments.api';
 import {
   assessmentListQuerySchema,
   assessmentStatsQuerySchema,
@@ -9,26 +9,30 @@ import {
   type AssessmentListQuery,
   type AssessmentStatsQuery,
   type FeedbackRequest,
-} from "@/schemas/assessment.schema";
+} from '@/schemas/assessment.schema';
 
 export const assessmentKeys = {
-  root: (subject: string) => ["assessments", subject] as const,
+  root: (subject: string) => ['assessments', subject] as const,
   form: (subject: string, c: string) =>
-    ["assessment-form", subject, c] as const,
+    ['assessment-form', subject, c] as const,
+  workflowForm: (subject: string, c: string, workflowId: string) =>
+    ['assessment-form', subject, c, 'workflow', workflowId] as const,
+  result: (subject: string, id: string) =>
+    ['assessment-result', subject, id] as const,
   list: (subject: string, query: AssessmentListQuery = {}) =>
     [
-      "assessments",
+      'assessments',
       subject,
-      "list",
+      'list',
       assessmentListQuerySchema.parse(query),
     ] as const,
   detail: (subject: string, a: string) =>
-    ["assessments", subject, "detail", a] as const,
+    ['assessments', subject, 'detail', a] as const,
   stats: (subject: string, query: AssessmentStatsQuery = {}) =>
     [
-      "assessments",
+      'assessments',
       subject,
-      "stats",
+      'stats',
       assessmentStatsQuerySchema.parse(query),
     ] as const,
 };
@@ -41,21 +45,36 @@ function useAssessmentAccess() {
     (!signedIn || (!!auth.user?.access_token && currentUser.isSuccess));
   return {
     token: signedIn ? auth.user?.access_token : undefined,
-    subject: signedIn ? (auth.user?.profile.sub ?? "pending") : "anonymous",
+    subject: signedIn ? (auth.user?.profile.sub ?? 'pending') : 'anonymous',
     enabled,
     clinician:
       enabled &&
       signedIn &&
       currentUser.isSuccess &&
-      currentUser.data.role === "CLINICIAN",
+      currentUser.data.role === 'CLINICIAN',
   };
 }
-export function useAssessmentForm(c: string) {
+export function useAssessmentForm(
+  c: string,
+  options: { workflowId?: string } = {},
+) {
   const a = useAssessmentAccess();
   return useQuery({
-    queryKey: assessmentKeys.form(a.subject, c),
-    queryFn: ({ signal }) => api.getAssessmentForm(a.token, c, signal),
+    queryKey: options.workflowId
+      ? assessmentKeys.workflowForm(a.subject, c, options.workflowId)
+      : assessmentKeys.form(a.subject, c),
+    queryFn: ({ signal }) => {
+      // An active workflow can only use its in-memory snapshot. Never resolve
+      // the current publication to replace a missing historical form.
+      if (options.workflowId)
+        throw new Error('The active questionnaire is no longer in memory.');
+      return api.getAssessmentForm(a.token, c, signal);
+    },
     enabled: a.enabled && !!c,
+    staleTime: options.workflowId ? Infinity : 0,
+    gcTime: options.workflowId ? Infinity : 5 * 60_000,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
     retry: false,
   });
 }
@@ -63,7 +82,7 @@ export function useAssessments(query: AssessmentListQuery = {}) {
   const a = useAssessmentAccess();
   return useQuery({
     queryKey: assessmentKeys.list(a.subject, query),
-    queryFn: ({ signal }) => api.getAssessments(a.token ?? "", query, signal),
+    queryFn: ({ signal }) => api.getAssessments(a.token ?? '', query, signal),
     enabled: a.clinician,
     retry: false,
   });
@@ -72,7 +91,7 @@ export function useAssessment(id: string) {
   const a = useAssessmentAccess();
   return useQuery({
     queryKey: assessmentKeys.detail(a.subject, id),
-    queryFn: ({ signal }) => api.getAssessment(a.token ?? "", id, signal),
+    queryFn: ({ signal }) => api.getAssessment(a.token ?? '', id, signal),
     enabled: a.clinician && !!id,
     retry: false,
   });
@@ -82,7 +101,7 @@ export function useAssessmentStats(query: AssessmentStatsQuery = {}) {
   return useQuery({
     queryKey: assessmentKeys.stats(a.subject, query),
     queryFn: ({ signal }) =>
-      api.getAssessmentStats(a.token ?? "", query, signal),
+      api.getAssessmentStats(a.token ?? '', query, signal),
     enabled: a.clinician,
     retry: false,
   });
@@ -91,7 +110,7 @@ export function usePreviewAssessment(c: string) {
   const a = useAssessmentAccess();
   return useMutation({
     mutationFn: (body: AssessmentRequest) => {
-      if (!a.enabled) throw new Error("The account is not ready");
+      if (!a.enabled) throw new Error('The account is not ready');
       return api.previewAssessment(a.token, c, body);
     },
     retry: false,
@@ -102,7 +121,7 @@ export function useSubmitAssessment(c: string) {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (body: AssessmentRequest) => {
-      if (!a.enabled) throw new Error("The account is not ready");
+      if (!a.enabled) throw new Error('The account is not ready');
       return api.submitAssessment(a.token, c, body);
     },
     retry: false,
@@ -120,8 +139,8 @@ export function usePutMyFeedback(id: string) {
   return useMutation({
     mutationFn: (body: FeedbackRequest) => {
       if (!a.clinician)
-        throw new Error("A signed-in CLINICIAN account is required");
-      return api.putMyFeedback(a.token ?? "", id, body);
+        throw new Error('A signed-in CLINICIAN account is required');
+      return api.putMyFeedback(a.token ?? '', id, body);
     },
     retry: false,
     onMutate: () => ({ subject: a.subject }),

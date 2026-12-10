@@ -1,4 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useAuth } from 'react-oidc-context';
+import { useQueryClient } from '@tanstack/react-query';
+import { assessmentKeys } from '@/hooks/use-assessments';
+import { getAssessmentForm } from '@/api/assessments.api';
+import { useAssessmentWorkflow } from '@/stores/assessment-workflow';
+import { orderedQuestions, questionPath } from '@/lib/assessment-workflow';
 import { useNavigate } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -19,6 +25,100 @@ export function CalculatorSelectionPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const available = calculators.isSuccess ? calculators.data : [];
   const selected = available.find((calculator) => calculator.id === selectedId);
+  const auth = useAuth();
+  const client = useQueryClient();
+  const [isStarting, setIsStarting] = useState(false);
+  const starting = useRef(false);
+  const mounted = useRef(false);
+  const pendingFormKey = useRef<readonly unknown[] | null>(null);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      if (pendingFormKey.current)
+        void client.cancelQueries({ queryKey: pendingFormKey.current });
+    };
+  }, [client]);
+  const [startError, setStartError] = useState<string | null>(null);
+  async function startAssessment() {
+    if (!selected || starting.current) return;
+    starting.current = true;
+    setIsStarting(true);
+    setStartError(null);
+    try {
+      const subject = auth.isAuthenticated
+        ? (auth.user?.profile.sub ?? 'pending')
+        : 'anonymous';
+      pendingFormKey.current = assessmentKeys.form(subject, selected.id);
+      const data = await client.fetchQuery({
+        queryKey: pendingFormKey.current,
+        queryFn: ({ signal }) =>
+          getAssessmentForm(
+            auth.isAuthenticated ? auth.user?.access_token : undefined,
+            selected.id,
+            signal,
+          ),
+        staleTime: 0,
+        retry: false,
+      });
+      if (!mounted.current) return;
+      if (
+        data.calculatorId !== selected.id ||
+        data.calculatorVersionId !== selected.calculatorVersionId ||
+        data.modelVersionId !== selected.modelVersionId
+      ) {
+        void calculators.refetch();
+        setStartError(
+          'The published calculator has changed. Please select the calculator again.',
+        );
+        return;
+      }
+      const questions = orderedQuestions(data);
+      if (!questions.length) {
+        setStartError(
+          'This questionnaire has no questions. Please select another calculator.',
+        );
+        return;
+      }
+      const store = useAssessmentWorkflow.getState();
+      if (store.active)
+        client.removeQueries({
+          queryKey: assessmentKeys.workflowForm(
+            store.active.subject,
+            store.active.calculatorId,
+            store.active.workflowId,
+          ),
+        });
+      const workflowId = store.start({
+        subject,
+        calculatorId: data.calculatorId,
+        calculatorVersionId: data.calculatorVersionId,
+        modelVersionId: data.modelVersionId,
+        version: selected.version,
+      });
+      client.setQueryData(
+        assessmentKeys.workflowForm(subject, selected.id, workflowId),
+        data,
+      );
+      void navigate(
+        questionPath(
+          {
+            calculatorId: selected.id,
+            calculatorVersionId: selected.calculatorVersionId,
+          },
+          questions[0].position,
+        ),
+        { state: { modelVersionId: selected.modelVersionId } },
+      );
+    } catch {
+      if (mounted.current)
+        setStartError('Unable to load the questionnaire. Please try again.');
+    } finally {
+      pendingFormKey.current = null;
+      starting.current = false;
+      if (mounted.current) setIsStarting(false);
+    }
+  }
   const items = available.map((calculator) => ({
     value: calculator.id,
     label: `${calculator.name} v${calculator.version}`,
@@ -44,14 +144,7 @@ export function CalculatorSelectionPage() {
           className="mx-auto mt-8 grid w-full max-w-[400px] gap-3 text-left"
           onSubmit={(event) => {
             event.preventDefault();
-            if (selected) {
-              void navigate(
-                `/calculators/${selected.id}/versions/${selected.calculatorVersionId}/questions/1`,
-                {
-                  state: { modelVersionId: selected.modelVersionId },
-                },
-              );
-            }
+            void startAssessment();
           }}
         >
           <Label htmlFor="calculator">Calculator</Label>
@@ -64,7 +157,7 @@ export function CalculatorSelectionPage() {
               items={items}
               value={selected?.id ?? null}
               onValueChange={setSelectedId}
-              disabled={!available.length}
+              disabled={!available.length || isStarting}
             >
               <SelectTrigger
                 id="calculator"
@@ -114,8 +207,18 @@ export function CalculatorSelectionPage() {
               No published calculators are currently available.
             </p>
           ) : null}
-          <Button type="submit" className="h-11 w-full" disabled={!selected}>
-            Start <ArrowRight aria-hidden="true" data-icon="inline-end" />
+          {startError && (
+            <p role="alert" className="text-sm text-destructive">
+              {startError}
+            </p>
+          )}
+          <Button
+            type="submit"
+            className="h-11 w-full"
+            disabled={!selected || isStarting}
+          >
+            {isStarting ? 'Loading questionnaire...' : 'Start'}{' '}
+            <ArrowRight aria-hidden="true" data-icon="inline-end" />
           </Button>
         </form>
       </section>

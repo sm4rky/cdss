@@ -68,12 +68,14 @@ const { apiClient } = await import('@/api/api-client.ts');
 const { routes } = await import('@/app/routes.tsx');
 const { CalculatorQuestionPage } =
   await import('@/pages/calculator-question-page.tsx');
+const { useAssessmentWorkflow } = await import('@/stores/assessment-workflow.ts');
+const { assessmentKeys } = await import('@/hooks/use-assessments.ts');
 const { getPostLoginDestination } = await import('@/lib/auth-callback.ts');
 const { clinicianNavigation, isNavigationItemActive } = await import('@/config/navigation.ts');
 
 const publicRoutes = [
   ['/calculators', 'Clinical Decision Support'],
-  ['/calculators/c1/versions/v1/questions/1', 'Calculator question'],
+  ['/calculators/c1/versions/v1/questions/1', 'Questionnaire unavailable'],
   ['/results/a1', 'Calculator result'],
 ];
 const clinicianRoutes = [
@@ -108,6 +110,8 @@ let publicTransport;
 let publicRequests;
 let managementRequests;
 let managementTransport;
+let questionnaireTransport;
+let questionnaireRequests;
 const calculatorId = '66122e75-2bc8-4377-a782-df7600a11013';
 const versionId = '76122e75-2bc8-4377-a782-df7600a11013';
 const modelId = '86122e75-2bc8-4377-a782-df7600a11013';
@@ -199,6 +203,11 @@ beforeEach(() => {
   requests = [];
   publicRequests = [];
   managementRequests = [];
+  questionnaireRequests = [];
+  questionnaireTransport = async config => response(config, 200, {
+    calculatorId: config.url.split('/')[2], calculatorName: 'IBCS', calculatorVersionId: 'e26144ba-a1eb-4c91-8096-b2c182bba3cb', modelVersionId: '1cda36d7-1881-4db3-991b-e27cc5570f2a',
+    questions: [{ id: '44e368e0-f538-45b7-83ba-b954acc58c44', prompt: 'Synthetic question?', type: 'YES_NO', position: 1, options: [] }],
+  });
   managementTransport = async config => config.url !== '/calculators' ? response(config, 200, detailFixture()) : response(config, 200, {
     items: [], total: 0, page: config.params.page, pageSize: config.params.pageSize,
     totalPages: 0, counts: { all: 0, published: 0, unpublished: 0 },
@@ -227,6 +236,10 @@ beforeEach(() => {
       role,
     });
   apiClient.defaults.adapter = (config) => {
+    if (config.url.endsWith('/assessment-form') || /\/calculators\/[^/]+\/assessments$/.test(config.url)) {
+      questionnaireRequests.push(config);
+      return questionnaireTransport(config);
+    }
     if (config.url === '/calculators' || config.url.startsWith('/calculators/') && config.url !== '/calculators/public') {
       managementRequests.push(config);
       return managementTransport(config);
@@ -244,6 +257,7 @@ afterEach(async () => {
   toast.dismiss();
   await act(async () => {
     root?.unmount();
+    useAssessmentWorkflow.getState().clear();
     client?.clear();
     router?.dispose();
   });
@@ -351,7 +365,7 @@ test('selecting a published calculator navigates with database version ID and mo
   await act(async () => { option.click(); });
   await waitFor(() => !container.querySelector('button[type="submit"]').disabled);
   await act(async () => { container.querySelector('button[type="submit"]').click(); });
-  await waitFor(() => pageText() === 'Calculator question');
+  await waitFor(() => pageText() === 'Synthetic question?');
   assert.equal(router.state.location.pathname, `/calculators/${calculator.id}/versions/${calculator.calculatorVersionId}/questions/1`);
   assert.deepEqual(router.state.location.state, { modelVersionId: calculator.modelVersionId });
   assert.equal(loginCalls, 0);
@@ -549,27 +563,14 @@ test('post-login destination preserves safe returnTo and falls back to calculato
 });
 
 for (const state of ['anonymous', 'PUBLIC', 'CLINICIAN']) {
-  test(`${state} uses one question route and component for every position`, async () => {
+  test(`${state} safely returns direct valid question URLs without a workflow to selection`, async () => {
     role = state === 'anonymous' ? 'PUBLIC' : state;
     if (state !== 'anonymous') auth = authenticated();
-    const pathFor = (position) =>
-      `/calculators/abc/versions/version-id-xyz/questions/${position}`;
-    const questionRoute = matchRoutes(routes, pathFor(1)).at(-1).route;
-    assert.equal(questionRoute.element.type, CalculatorQuestionPage);
-    await mount(pathFor(1));
-
-    for (const position of ['1', '2', '3', '100000']) {
-      const path = pathFor(position);
-      await navigate(path);
-      await waitFor(() => pageText() === 'Calculator question');
-      assert.equal(router.state.location.pathname, path);
-      assert.equal(matchRoutes(routes, path).at(-1).route, questionRoute);
-      assert.deepEqual(router.state.matches.at(-1).params, {
-        id: 'abc',
-        versionId: 'version-id-xyz',
-        position,
-      });
-    }
+    const path = '/calculators/' + calculatorId + '/versions/' + versionId + '/questions/1';
+    assert.equal(matchRoutes(routes, path).at(-1).route.element.type, CalculatorQuestionPage);
+    await mount(path);
+    await waitFor(() => router.state.location.pathname === '/calculators');
+    assert.equal(questionnaireRequests.length, 0);
     assert.equal(requests.length, state === 'anonymous' ? 0 : 1);
   });
 }
@@ -592,7 +593,7 @@ for (const state of ['anonymous', 'PUBLIC', 'CLINICIAN']) {
     assert.equal(container.querySelector('[aria-label="Choose theme"]'), null);
     assert.equal(container.querySelector('[aria-label="Notifications (coming soon)"]'), null);
     const links = [...container.querySelectorAll('a')];
-    assert.deepEqual(links.map((link) => link.textContent.trim()), ['Exit']);
+    assert.deepEqual(links.map((link) => link.textContent.trim()), ['Return to calculators']);
     assert.equal(container.querySelector('header span').textContent, 'CDSS');
     await act(async () => { links[0].click(); });
     await waitFor(() => router.state.location.pathname === '/calculators');
@@ -1661,4 +1662,199 @@ test('model creation failures keep the table usable for retry; draft questionnai
   await waitFor(() => !!container.querySelector('[role="tab"]'));
   await clickTab('Models');
   assert.equal(editorButton('New model').disabled, true);
+});
+
+function workflowFixture() {
+  return {
+    calculatorId, calculatorName: 'Synthetic dynamic calculator', calculatorVersionId: versionId, modelVersionId: modelId,
+    questions: [
+      { id: modelId, prompt: 'Which features are present?', type: 'MULTI_SELECT', position: 30, options: [{ id: modelId, label: 'Second multi option', position: 20 }, { id: versionId, label: 'First multi option', position: 10 }] },
+      { id: calculatorId, prompt: 'Has the patient had a fever?', type: 'YES_NO', position: 10, options: [] },
+      { id: versionId, prompt: 'Choose one feature', type: 'SINGLE_SELECT', position: 20, options: [{ id: modelId, label: 'Second single option', position: 20 }, { id: calculatorId, label: 'First single option', position: 10 }] },
+    ],
+  };
+}
+async function openWorkflow(state = 'anonymous', form = workflowFixture()) {
+  role = state === 'anonymous' ? 'PUBLIC' : state;
+  if (state !== 'anonymous') auth = authenticated();
+  await mount('/calculators');
+  await waitFor(() => pageText() === 'Clinical Decision Support');
+  await act(async () => {
+    const subject = state === 'anonymous' ? 'anonymous' : 'verified-sub';
+    const workflowId = useAssessmentWorkflow.getState().start({ subject, calculatorId, calculatorVersionId: versionId, modelVersionId: modelId, version: 3 });
+    client.setQueryData(assessmentKeys.workflowForm(subject, calculatorId, workflowId), form);
+    await router.navigate(`/calculators/${calculatorId}/versions/${versionId}/questions/10`);
+  });
+  await waitFor(() => pageText() === form.questions.find(q => q.position === 10).prompt);
+}
+function workflowButton(label) { return [...container.querySelectorAll('button')].find(button => button.textContent.trim() === label); }
+async function workflowClick(label) { await act(async () => { workflowButton(label).click(); }); }
+async function chooseOption(label) {
+  await act(async () => { [...container.querySelectorAll('label')].find(row => row.textContent.trim() === label).click(); });
+}
+for (const state of ['anonymous', 'PUBLIC', 'CLINICIAN']) {
+  test(`${state} has the same focused workflow and restores false, single and multi answers through URL history`, async () => {
+    await openWorkflow(state);
+    assert.equal(container.querySelector('[data-layout]').dataset.layout, 'focused');
+    assert.equal(container.querySelector('nav'), null);
+    assert.equal(container.querySelector('[aria-label="Account menu"]'), null);
+    assert.equal(workflowButton('Previous').disabled, true);
+    assert.match(container.textContent, /Synthetic dynamic calculator v3/);
+    assert.match(container.textContent, /1 of 3/);
+    await chooseOption('No');
+    assert.equal(useAssessmentWorkflow.getState().active.answers[calculatorId], false);
+    await workflowClick('Next');
+    await waitFor(() => router.state.location.pathname.endsWith('/questions/20'));
+    assert.deepEqual([...container.querySelectorAll('label')].map(row => row.textContent), ['First single option', 'Second single option']);
+    await chooseOption('Second single option');
+    await workflowClick('Next');
+    await waitFor(() => router.state.location.pathname.endsWith('/questions/30'));
+    await chooseOption('First multi option');
+    await chooseOption('Second multi option');
+    assert.deepEqual(useAssessmentWorkflow.getState().active.answers[modelId], [versionId, modelId]);
+    await navigate(-1);
+    await waitFor(() => router.state.location.pathname.endsWith('/questions/20'));
+    assert.equal(container.querySelector('[role="radio"][data-checked]')?.textContent ?? '', '');
+    assert.ok([...container.querySelectorAll('label')].find(row => row.textContent === 'Second single option').querySelector('[data-checked]'));
+    await navigate(-1);
+    await waitFor(() => router.state.location.pathname.endsWith('/questions/10'));
+    assert.ok([...container.querySelectorAll('label')].find(row => row.textContent === 'No').querySelector('[data-checked]'));
+    await navigate(1); await navigate(1);
+    await waitFor(() => router.state.location.pathname.endsWith('/questions/30'));
+    assert.equal(container.querySelectorAll('[role="checkbox"][data-checked]').length, 2);
+    assert.ok(workflowButton('Submit'));
+    assert.equal(questionnaireRequests.length, 0);
+  });
+}
+test('Submit sends actual IDs once, retains anonymous result in memory, and clears workflow', async () => {
+  await openWorkflow();
+  await chooseOption('No');
+  await workflowClick('Next');
+  await chooseOption('First single option');
+  await workflowClick('Next');
+  await chooseOption('First multi option');
+  await chooseOption('First multi option');
+  let finish;
+  questionnaireTransport = config => new Promise(resolve => { finish = () => resolve(response(config, 201, { id: calculatorId, calculatorId, calculatorVersionId: versionId, modelVersionId: modelId, score: '0', decision: { id: versionId, label: 'Synthetic low' }, createdAt: audit.createdAt })); });
+  const button = workflowButton('Submit');
+  assert.equal(button.querySelector('svg'), null);
+  await act(async () => { button.click(); button.click(); });
+  await waitFor(() => !!finish);
+  assert.equal(questionnaireRequests.length, 1);
+  assert.equal(workflowButton('Submitting...').disabled, true);
+  assert.equal(workflowButton('Previous').disabled, true);
+  assert.deepEqual(JSON.parse(questionnaireRequests[0].data), { modelVersionId: modelId, answers: [{ questionId: calculatorId, value: false }, { questionId: versionId, value: calculatorId }, { questionId: modelId, value: [] }] });
+  await act(async () => { finish(); });
+  await waitFor(() => router.state.location.pathname === `/results/${calculatorId}`);
+  assert.equal(useAssessmentWorkflow.getState().active, null);
+  assert.equal(client.getQueryData(assessmentKeys.result('anonymous', calculatorId)).score, '0');
+  assert.equal(requests.length, 0);
+});
+test('failed submission preserves answers and model; retry never switches to a newer publication', async () => {
+  await openWorkflow(); await chooseOption('Yes'); await workflowClick('Next'); await workflowClick('Next');
+  let fail = true;
+  questionnaireTransport = async config => fail ? response(config, 503, { message: 'Internal private stack trace' }) : response(config, 201, { id: calculatorId, calculatorId, calculatorVersionId: versionId, modelVersionId: modelId, score: '25', decision: { id: versionId, label: 'Synthetic low' }, createdAt: audit.createdAt });
+  await workflowClick('Submit');
+  await waitFor(() => !!container.querySelector('[role="alert"]'));
+  assert.equal(container.textContent.includes('Internal private stack trace'), false);
+  assert.equal(useAssessmentWorkflow.getState().active.answers[calculatorId], true);
+  assert.equal(useAssessmentWorkflow.getState().active.modelVersionId, modelId);
+  fail = false;
+  await workflowClick('Submit');
+  await waitFor(() => router.state.location.pathname.startsWith('/results/'));
+  assert.equal(questionnaireRequests.length, 2);
+});
+test('publication conflict retains answers, disables Submit and offers an explicit restart', async () => {
+  await openWorkflow(); await chooseOption('Yes'); await workflowClick('Next'); await workflowClick('Next');
+  questionnaireTransport = async config => response(config, 409, { code: 'MODEL_VERSION_CHANGED', message: 'Private details' });
+  await workflowClick('Submit');
+  await waitFor(() => container.textContent.includes('The published calculator has changed'));
+  assert.equal(useAssessmentWorkflow.getState().active.answers[calculatorId], true);
+  assert.equal(workflowButton('Submit').disabled, true);
+  assert.equal(questionnaireRequests.length, 1);
+});
+test('Exit cancel preserves answers; confirmed exit clears them and navigation away is blocked', async () => {
+  await openWorkflow(); await chooseOption('No');
+  await workflowClick('Exit');
+  await waitFor(() => !!document.querySelector('[role="alertdialog"]'));
+  const dialogButton = label => [...document.querySelectorAll('[role="alertdialog"] button')].find(b => b.textContent === label);
+  await act(async () => dialogButton('Continue').click());
+  await waitFor(() => !document.querySelector('[role="alertdialog"]'));
+  assert.equal(useAssessmentWorkflow.getState().active.answers[calculatorId], false);
+  assert.ok(router.state.location.pathname.endsWith('/questions/10'));
+  await navigate('/calculators');
+  await waitFor(() => !!document.querySelector('[role="alertdialog"]'));
+  await act(async () => dialogButton('Exit').click());
+  await waitFor(() => router.state.location.pathname === '/calculators');
+  assert.equal(useAssessmentWorkflow.getState().active, null);
+});
+test('invalid positions and mismatched versions never read a different form', async () => {
+  await openWorkflow();
+  for (const suffix of ['0','-1','1.5','999','9007199254740992']) {
+    await navigate(`/calculators/${calculatorId}/versions/${versionId}/questions/${suffix}`);
+    await waitFor(() => pageText() === 'Questionnaire unavailable');
+  }
+  await navigate(`/calculators/${calculatorId}/versions/${modelId}/questions/10`);
+  await waitFor(() => container.textContent.includes('does not belong'));
+  assert.equal(questionnaireRequests.length, 0);
+});
+test('NUMBER is explicitly unsupported and cannot be submitted; untouched Exit needs no dialog', async () => {
+  const form = workflowFixture(); form.questions.find(q => q.position === 10).type = 'NUMBER';
+  await openWorkflow('anonymous', form);
+  assert.match(container.textContent, /Numeric scoring is not supported/);
+  assert.equal(workflowButton('Next').disabled, true);
+  assert.equal(questionnaireRequests.length, 0);
+  await workflowClick('Exit');
+  await waitFor(() => router.state.location.pathname === '/calculators');
+  assert.equal(useAssessmentWorkflow.getState().active, null);
+  assert.equal(document.querySelector('[role="alertdialog"]'), null);
+});
+
+async function selectPublishedCalculator() {
+  publicTransport = async config => response(config, 200, [calculator]);
+  await mount('/calculators');
+  await waitFor(() => !!container.querySelector('[role="combobox"]') && !container.querySelector('[role="combobox"]').disabled);
+  await act(async () => container.querySelector('[role="combobox"]').click());
+  await waitFor(() => !!document.querySelector('[role="option"]'));
+  await act(async () => document.querySelector('[role="option"]').click());
+  await waitFor(() => !container.querySelector('button[type="submit"]').disabled);
+}
+test('Start retrieval errors retain selection and retry without creating an incomplete workflow', async () => {
+  await selectPublishedCalculator();
+  const original = questionnaireTransport;
+  questionnaireTransport = async config => response(config, 503, { message: 'Private retrieval failure' });
+  await act(async () => container.querySelector('button[type="submit"]').click());
+  await waitFor(() => container.textContent.includes('Unable to load the questionnaire'));
+  assert.equal(useAssessmentWorkflow.getState().active, null);
+  assert.equal(container.textContent.includes('Private retrieval failure'), false);
+  assert.match(container.querySelector('[role="combobox"]').textContent, /IBCS v3/);
+  questionnaireTransport = original;
+  await act(async () => container.querySelector('button[type="submit"]').click());
+  await waitFor(() => pageText() === 'Synthetic question?');
+  assert.equal(questionnaireRequests.length, 2);
+});
+test('empty forms and publication mismatches at Start never silently initialize an assessment', async () => {
+  await selectPublishedCalculator();
+  questionnaireTransport = async config => response(config, 200, { calculatorId: calculator.id, calculatorName: 'IBCS', calculatorVersionId: calculator.calculatorVersionId, modelVersionId: calculator.modelVersionId, questions: [] });
+  await act(async () => container.querySelector('button[type="submit"]').click());
+  await waitFor(() => container.textContent.includes('has no questions'));
+  assert.equal(useAssessmentWorkflow.getState().active, null);
+  questionnaireTransport = async config => response(config, 200, { calculatorId: calculator.id, calculatorName: 'IBCS', calculatorVersionId: calculator.calculatorVersionId, modelVersionId: modelId, questions: workflowFixture().questions });
+  await act(async () => container.querySelector('button[type="submit"]').click());
+  await waitFor(() => container.textContent.includes('published calculator has changed'));
+  assert.equal(useAssessmentWorkflow.getState().active, null);
+  assert.equal(router.state.location.pathname, '/calculators');
+});
+test('leaving selection while Start is loading cancels the read and does not navigate later', async () => {
+  await selectPublishedCalculator();
+  let finish;
+  questionnaireTransport = config => new Promise(resolve => { finish = () => resolve(response(config, 200, { calculatorId: calculator.id, calculatorName: 'IBCS', calculatorVersionId: calculator.calculatorVersionId, modelVersionId: calculator.modelVersionId, questions: workflowFixture().questions })); });
+  await act(async () => container.querySelector('button[type="submit"]').click());
+  await waitFor(() => !!finish);
+  const signal = questionnaireRequests[0].signal;
+  await navigate('/results/previous');
+  assert.equal(signal.aborted, true);
+  await act(async () => finish());
+  assert.equal(router.state.location.pathname, '/results/previous');
+  assert.equal(useAssessmentWorkflow.getState().active, null);
 });
