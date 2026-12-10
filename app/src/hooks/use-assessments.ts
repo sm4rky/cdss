@@ -1,0 +1,134 @@
+﻿import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useAuth } from "react-oidc-context";
+import { useCurrentUser } from "@/hooks/use-current-user";
+import * as api from "@/api/assessments.api";
+import {
+  assessmentListQuerySchema,
+  assessmentStatsQuerySchema,
+  type AssessmentRequest,
+  type AssessmentListQuery,
+  type AssessmentStatsQuery,
+  type FeedbackRequest,
+} from "@/schemas/assessment.schema";
+
+export const assessmentKeys = {
+  root: (subject: string) => ["assessments", subject] as const,
+  form: (subject: string, c: string) =>
+    ["assessment-form", subject, c] as const,
+  list: (subject: string, query: AssessmentListQuery = {}) =>
+    [
+      "assessments",
+      subject,
+      "list",
+      assessmentListQuerySchema.parse(query),
+    ] as const,
+  detail: (subject: string, a: string) =>
+    ["assessments", subject, "detail", a] as const,
+  stats: (subject: string, query: AssessmentStatsQuery = {}) =>
+    [
+      "assessments",
+      subject,
+      "stats",
+      assessmentStatsQuerySchema.parse(query),
+    ] as const,
+};
+function useAssessmentAccess() {
+  const auth = useAuth();
+  const currentUser = useCurrentUser(false);
+  const signedIn = auth.isAuthenticated;
+  const enabled =
+    !auth.isLoading &&
+    (!signedIn || (!!auth.user?.access_token && currentUser.isSuccess));
+  return {
+    token: signedIn ? auth.user?.access_token : undefined,
+    subject: signedIn ? (auth.user?.profile.sub ?? "pending") : "anonymous",
+    enabled,
+    clinician:
+      enabled &&
+      signedIn &&
+      currentUser.isSuccess &&
+      currentUser.data.role === "CLINICIAN",
+  };
+}
+export function useAssessmentForm(c: string) {
+  const a = useAssessmentAccess();
+  return useQuery({
+    queryKey: assessmentKeys.form(a.subject, c),
+    queryFn: ({ signal }) => api.getAssessmentForm(a.token, c, signal),
+    enabled: a.enabled && !!c,
+    retry: false,
+  });
+}
+export function useAssessments(query: AssessmentListQuery = {}) {
+  const a = useAssessmentAccess();
+  return useQuery({
+    queryKey: assessmentKeys.list(a.subject, query),
+    queryFn: ({ signal }) => api.getAssessments(a.token ?? "", query, signal),
+    enabled: a.clinician,
+    retry: false,
+  });
+}
+export function useAssessment(id: string) {
+  const a = useAssessmentAccess();
+  return useQuery({
+    queryKey: assessmentKeys.detail(a.subject, id),
+    queryFn: ({ signal }) => api.getAssessment(a.token ?? "", id, signal),
+    enabled: a.clinician && !!id,
+    retry: false,
+  });
+}
+export function useAssessmentStats(query: AssessmentStatsQuery = {}) {
+  const a = useAssessmentAccess();
+  return useQuery({
+    queryKey: assessmentKeys.stats(a.subject, query),
+    queryFn: ({ signal }) =>
+      api.getAssessmentStats(a.token ?? "", query, signal),
+    enabled: a.clinician,
+    retry: false,
+  });
+}
+export function usePreviewAssessment(c: string) {
+  const a = useAssessmentAccess();
+  return useMutation({
+    mutationFn: (body: AssessmentRequest) => {
+      if (!a.enabled) throw new Error("The account is not ready");
+      return api.previewAssessment(a.token, c, body);
+    },
+    retry: false,
+  });
+}
+export function useSubmitAssessment(c: string) {
+  const a = useAssessmentAccess();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: AssessmentRequest) => {
+      if (!a.enabled) throw new Error("The account is not ready");
+      return api.submitAssessment(a.token, c, body);
+    },
+    retry: false,
+    onMutate: () => ({ subject: a.subject }),
+    onSuccess: async (_data, _variables, context) => {
+      const root = assessmentKeys.root(context.subject);
+      await client.cancelQueries({ queryKey: root });
+      await client.invalidateQueries({ queryKey: root });
+    },
+  });
+}
+export function usePutMyFeedback(id: string) {
+  const a = useAssessmentAccess();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: FeedbackRequest) => {
+      if (!a.clinician)
+        throw new Error("A signed-in CLINICIAN account is required");
+      return api.putMyFeedback(a.token ?? "", id, body);
+    },
+    retry: false,
+    onMutate: () => ({ subject: a.subject }),
+    onSuccess: async (_data, _variables, context) => {
+      const root = assessmentKeys.root(context.subject);
+      await client.cancelQueries({ queryKey: root });
+      await client.invalidateQueries({ queryKey: root });
+    },
+  });
+}
