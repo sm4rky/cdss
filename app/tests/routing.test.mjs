@@ -114,6 +114,8 @@ let questionnaireTransport;
 let questionnaireRequests;
 let resultRequests;
 let resultTransport;
+let historyRequests;
+let historyTransport;
 const calculatorId = '66122e75-2bc8-4377-a782-df7600a11013';
 const versionId = '76122e75-2bc8-4377-a782-df7600a11013';
 const modelId = '86122e75-2bc8-4377-a782-df7600a11013';
@@ -207,6 +209,8 @@ beforeEach(() => {
   managementRequests = [];
   questionnaireRequests = [];
   resultRequests = [];
+  historyRequests = [];
+  historyTransport = async config => response(config,200,{items:[],total:0,page:config.params.page,pageSize:config.params.pageSize,totalPages:0});
   resultTransport = async config => response(config,404,{message:'Missing assessment'});
   questionnaireTransport = async config => response(config, 200, {
     calculatorId: config.url.split('/')[2], calculatorName: 'IBCS', calculatorVersionId: 'e26144ba-a1eb-4c91-8096-b2c182bba3cb', modelVersionId: '1cda36d7-1881-4db3-991b-e27cc5570f2a',
@@ -240,6 +244,10 @@ beforeEach(() => {
       role,
     });
   apiClient.defaults.adapter = (config) => {
+    if (config.url === '/assessments') {
+      historyRequests.push(config);
+      return historyTransport(config);
+    }
     if (/^\/assessments\/[0-9a-f-]{36}(\/feedback\/me)?$/.test(config.url)) {
       resultRequests.push(config);
       return resultTransport(config);
@@ -1871,7 +1879,7 @@ function resultReceipt() {
   return { id:calculatorId,calculatorId,calculatorVersionId:versionId,modelVersionId:modelId,score:'68.5432',decision:{id:versionId,label:'Calculated original decision'},createdAt:audit.createdAt,context:{calculatorName:'Original calculator',questionnaireVersion:3,answeredQuestions:2,totalQuestions:6} };
 }
 function resultDetail() {
-  return { id:calculatorId,modelVersionId:modelId,score:'68.5',createdAt:audit.createdAt,decisionOption:{id:versionId,label:'Calculated original decision'},hasFeedback:true,
+  return { user:null,id:calculatorId,modelVersionId:modelId,score:'68.5',createdAt:audit.createdAt,decisionOption:{id:versionId,label:'Calculated original decision'},hasFeedback:true,
     answers:[{questionId:calculatorId,value:false}], modelVersion:{id:modelId,version:7,calculatorVersion:{id:versionId,version:3,calculator:{id:calculatorId,name:'Original calculator'},questions:workflowFixture().questions,decisionOptions:[{id:versionId,label:'Calculated original decision',position:20},{id:modelId,label:'Independent decision',position:10}]}},
     feedbackSummary:[{decisionOptionId:modelId,count:99}],myFeedback:null };
 }
@@ -1924,6 +1932,7 @@ test('feedback creates once, displays persisted own decision, supports edit and 
  resultTransport=config=>config.method==='put'?new Promise(resolve=>{finish=()=>{detail.myFeedback={id:modelId,assessmentId:calculatorId,reviewerId:'b47cb33a-d888-4aa0-a34a-f452ef990e48',decisionOptionId:JSON.parse(config.data).decisionOptionId,createdAt:audit.createdAt,updatedAt:audit.updatedAt};resolve(response(config,200,detail.myFeedback));};}):Promise.resolve(response(config,200,detail));
  await act(async()=>[...feedbackSection().querySelectorAll('label')].find(row=>row.textContent==='Independent decision').click());
  const submit=feedbackButton('Submit feedback');await act(async()=>{submit.click();submit.click();});await waitFor(()=>!!finish);
+ await waitFor(()=>!!feedbackButton('Saving...'));
  assert.equal(resultRequests.filter(r=>r.method==='put').length,1);assert.equal(feedbackButton('Saving...').disabled,true);
  await act(async()=>finish());await waitFor(()=>feedbackSection().textContent.includes('Feedback submitted'));
  assert.match(container.textContent,/68.5%/);assert.match(container.textContent,/Calculated original decision/);
@@ -1973,4 +1982,78 @@ test('Start new assessment resets transient workflow without deleting saved asse
  await openResult();useAssessmentWorkflow.getState().start({subject:'anonymous',calculatorId,calculatorVersionId:versionId,modelVersionId:modelId,version:3});
  await act(async()=>[...container.querySelectorAll('button')].find(b=>b.textContent==='Start new assessment').click());await waitFor(()=>router.state.location.pathname==='/calculators');
  assert.equal(useAssessmentWorkflow.getState().active,null);assert.ok(client.getQueryData(assessmentKeys.result('anonymous',calculatorId)));assert.equal(resultRequests.length,0);
+});
+
+function historyItem(id=calculatorId, hasFeedback=false) {
+ return {user:null,id,createdAt:audit.createdAt,score:'68.5432',decisionOption:{id:versionId,label:'Original decision'},hasFeedback,feedbackCount:hasFeedback?3:0,modelVersion:{id:modelId,version:7,calculatorVersion:{id:versionId,version:3,calculator:{id:calculatorId,name:'Original calculator'}}}};
+}
+async function openHistory(path='/assessments') { role='CLINICIAN';auth=authenticated();await mount(path);await waitFor(()=>historyRequests.length>0 && !container.querySelector('table[aria-busy="true"]')); }
+function historyButton(label) { return [...container.querySelectorAll('button')].find(b=>b.textContent.trim()===label); }
+async function openHistoryFilters() { await act(async()=>[...container.querySelectorAll('button')].find(b=>/^Filters/.test(b.textContent)).click());await waitFor(()=>!!document.querySelector('#assessment-filter-calculator')); }
+function filterButton(label){return [...document.querySelectorAll('button')].find(b=>b.textContent.trim()===label);}
+test('history uses calculator table conventions, original version links and no search',async()=>{
+ historyTransport=async config=>response(config,200,{items:[historyItem(),{...historyItem(modelId,true),user:{id:modelId,name:'Test submitter'}}],total:2,page:config.params.page,pageSize:config.params.pageSize,totalPages:1});
+ await openHistory();
+ assert.equal(container.querySelector('input[type="search"]'),null);assert.equal(container.querySelector('[aria-label="Search assessments"]'),null);
+ assert.equal(historyRequests[0].params.search,undefined);assert.equal(historyRequests[0].params.sortBy,'createdAt');assert.equal(historyRequests[0].params.sortDirection,'desc');
+ assert.equal(container.querySelector('thead').classList.contains('bg-muted/40'),true);
+ assert.ok(container.querySelector(`a[href="/assessments/${calculatorId}"]`));assert.ok(container.querySelector(`a[href="/calculators-management/${calculatorId}/versions/${versionId}/models/${modelId}"]`));
+ assert.equal(container.querySelectorAll('th')[4].textContent,'Submitted by');assert.equal(container.querySelectorAll('tbody tr')[0].children[4].textContent.trim(),'');assert.equal(container.querySelectorAll('tbody tr')[1].children[4].textContent.trim(),'Test submitter');assert.equal(container.querySelectorAll('tbody tr')[1].children[4].querySelector('span').title,modelId);
+ assert.match(container.textContent,/68.5%/);assert.equal(historyButton('Without feedback'),undefined);assert.equal(container.querySelectorAll('tbody tr')[0].lastElementChild.textContent.trim(),'');assert.equal(container.querySelectorAll('tbody tr')[1].lastElementChild.textContent.trim(),'3');assert.deepEqual([...container.querySelectorAll('th')].slice(0,2).map(c=>c.textContent),['ID','Assessment']);
+ assert.match(container.textContent,/1–2 of 2 assessments/);assert.equal(managementRequests.length,0,'filter options load only when opened');
+});
+test('history sends server pagination, both numeric/date sort directions and false feedback, resetting page',async()=>{
+ historyTransport=async config=>response(config,200,{items:[historyItem()],total:31,page:config.params.page,pageSize:config.params.pageSize,totalPages:Math.ceil(31/config.params.pageSize)});
+ await openHistory();await act(async()=>container.querySelector('[aria-label="Next page"]').click());await waitFor(()=>historyRequests.at(-1).params.page===2);
+ await openHistoryFilters();await selectOption('assessment-filter-feedback','Without feedback');await act(async()=>filterButton('Apply').click());await waitFor(()=>historyRequests.at(-1).params.hasFeedback==='false');assert.equal(historyRequests.at(-1).params.page,1);
+ for(const [label,sortBy] of [['Score','score'],['Submitted','createdAt']]){
+  for(const direction of ['asc','desc']){await act(async()=>[...container.querySelectorAll('th button')].find(b=>b.textContent.startsWith(label)).click());await waitFor(()=>historyRequests.at(-1).params.sortBy===sortBy&&historyRequests.at(-1).params.sortDirection===direction);assert.equal(historyRequests.at(-1).params.sortOrder,undefined);}
+ }
+ await selectOption('assessment-page-size','20');await waitFor(()=>historyRequests.at(-1).params.pageSize===20);assert.equal(historyRequests.at(-1).params.page,1);
+ await navigate(-1);await waitFor(()=>historyRequests.at(-1).params.pageSize===10);assert.equal(new URLSearchParams(router.state.location.search).get('hasFeedback'),'false');
+});
+test('history filters load all calculator pages, scope options by version and apply all filters at DB',async()=>{
+ managementTransport=async config=>{
+  if(config.url==='/calculators')return response(config,200,{items:[{...detailFixture(),id:config.params.page===1?calculatorId:modelId,name:config.params.page===1?'Original calculator':'Other calculator'}],total:101,page:config.params.page,pageSize:100,totalPages:2,counts:{all:101,published:0,unpublished:101}});
+  if(config.url.endsWith(`/versions/${versionId}`))return response(config,200,{...editorFixture(),id:versionId,calculatorId,version:3,status:'READY',decisionOptions:[{id:versionId,label:'Original decision',position:1}],modelVersions:[{...modelFixture(),id:modelId,version:7}]});
+  return response(config,200,{...detailFixture(),versions:[{...versionFixture(),version:3}]});
+ };
+ await openHistory();await openHistoryFilters();await waitFor(()=>!document.querySelector('#assessment-filter-calculator').disabled);
+ assert.equal(document.querySelector('#assessment-filter-questionnaire').disabled,true);assert.equal(document.querySelector('#assessment-filter-model').disabled,true);
+ await act(async()=>filterButton('Load more calculators').click());await waitFor(()=>managementRequests.some(r=>r.url==='/calculators'&&r.params.page===2));
+ await selectOption('assessment-filter-calculator','Original calculator');await waitFor(()=>!document.querySelector('#assessment-filter-questionnaire').disabled);
+ await selectOption('assessment-filter-questionnaire','v3');await waitFor(()=>!document.querySelector('#assessment-filter-model').disabled);
+ await selectOption('assessment-filter-model','v7');await selectOption('assessment-filter-decision','Original decision');
+ await changeInput(document.querySelector('#assessment-filter-from'),'2026-12-01');await changeInput(document.querySelector('#assessment-filter-to'),'2026-12-10');
+ const before=historyRequests.length;await act(async()=>filterButton('Apply').click());await waitFor(()=>historyRequests.length>before);
+ assert.deepEqual(historyRequests.at(-1).params,{calculatorId,calculatorVersionId:versionId,modelVersionId:modelId,decisionOptionId:versionId,from:'2026-12-01',to:'2026-12-10',page:1,pageSize:10,sortBy:'createdAt',sortDirection:'desc'});
+ assert.match(router.state.location.search,/modelVersionId=/);
+ await openHistoryFilters();await selectOption('assessment-filter-calculator','Other calculator');
+ assert.match(document.querySelector('#assessment-filter-questionnaire').textContent,/All questionnaire versions/);assert.equal(document.querySelector('#assessment-filter-model').disabled,true);
+ await act(async()=>filterButton('Apply').click());await waitFor(()=>historyRequests.at(-1).params.calculatorId===modelId);
+ assert.equal(historyRequests.at(-1).params.calculatorVersionId,undefined);assert.equal(historyRequests.at(-1).params.modelVersionId,undefined);assert.equal(historyRequests.at(-1).params.decisionOptionId,undefined);
+});
+test('filter cancellation never changes the history query; Reset and Clear filters remove applied scopes',async()=>{
+ await openHistory(`/assessments?calculatorId=${calculatorId}&modelVersionId=${modelId}&hasFeedback=false&from=2026-12-01&page=2`);const count=historyRequests.length;
+ await openHistoryFilters();await changeInput(document.querySelector('#assessment-filter-from'),'2026-12-05');await act(async()=>filterButton('Cancel').click());
+ assert.equal(historyRequests.length,count);assert.equal(historyRequests.at(-1).params.from,'2026-12-01');
+ await openHistoryFilters();await act(async()=>filterButton('Reset').click());await act(async()=>filterButton('Apply').click());await waitFor(()=>historyRequests.at(-1).params.calculatorId===undefined&&historyRequests.at(-1).params.page===1);
+ assert.equal(historyRequests.at(-1).params.hasFeedback,undefined);assert.equal(historyRequests.at(-1).params.from,undefined);
+ await openHistoryFilters();await selectOption('assessment-filter-feedback','With feedback');await act(async()=>filterButton('Apply').click());await waitFor(()=>historyRequests.at(-1).params.hasFeedback==='true');
+ await act(async()=>historyButton('Clear filters').click());await waitFor(()=>historyRequests.at(-1).params.hasFeedback===undefined);
+});
+test('invalid history URLs do not run a fallback broad query and explicit reset recovers',async()=>{
+ role='CLINICIAN';auth=authenticated();await mount('/assessments?from=2026-02-30&hasFeedback=maybe');await waitFor(()=>container.textContent.includes('filters are invalid'));
+ assert.equal(historyRequests.length,0);await act(async()=>historyButton('Reset filters').click());await waitFor(()=>historyRequests.length===1);
+ assert.equal(historyRequests[0].params.page,1);
+});
+test('history handles loading, request failure, retry, empty filters and out-of-range pages',async()=>{
+ let finish;historyTransport=config=>new Promise(resolve=>{finish=()=>resolve(response(config,200,{items:[],total:0,page:1,pageSize:10,totalPages:0}));});
+ role='CLINICIAN';auth=authenticated();await mount('/assessments');await waitFor(()=>!!finish);assert.match(container.textContent,/Loading assessments/);assert.equal(container.querySelector('[aria-label="Next page"]').disabled,true);
+ await act(async()=>finish());await waitFor(()=>container.textContent.includes('No assessments have been submitted'));
+ historyTransport=async config=>response(config,503,{message:'Internal private database error'});await act(async()=>client.invalidateQueries({queryKey:assessmentKeys.root('verified-sub')}));await waitFor(()=>container.textContent.includes('could not be loaded'));assert.equal(container.textContent.includes('Internal private database error'),false);
+ historyTransport=async config=>response(config,200,{items:[],total:0,page:config.params.page,pageSize:10,totalPages:0});await act(async()=>historyButton('Try again').click());await waitFor(()=>container.textContent.includes('No assessments have been submitted'));
+ await openHistoryFilters();await selectOption('assessment-filter-feedback','With feedback');await act(async()=>filterButton('Apply').click());await waitFor(()=>container.textContent.includes('No assessments match these filters'));
+ historyTransport=async config=>response(config,200,{items:[],total:1,page:config.params.page,pageSize:10,totalPages:1});await navigate('/assessments?page=5');await waitFor(()=>container.textContent.includes('This page is no longer available'));
+ await act(async()=>historyButton('Go to last page').click());await waitFor(()=>new URLSearchParams(router.state.location.search).get('page')==='1');
 });

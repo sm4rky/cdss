@@ -19,6 +19,7 @@ import {
 } from '@/assessments/scoring';
 const summarySelect = {
   id: true,
+  user: { select: { id: true, name: true } },
   createdAt: true,
   score: true,
   decisionOption: { select: { id: true, label: true } },
@@ -210,6 +211,7 @@ export class AssessmentsService {
         ...row,
         score: score.toString(),
         hasFeedback: _count.feedback > 0,
+        feedbackCount: _count.feedback,
       })),
       total,
       page: q.page,
@@ -221,6 +223,7 @@ export class AssessmentsService {
     const row = await this.prisma.assessment.findUnique({
       where: { id },
       include: {
+        user: { select: { id: true, name: true } },
         modelVersion: {
           select: {
             id: true,

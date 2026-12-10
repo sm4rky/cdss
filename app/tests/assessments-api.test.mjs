@@ -1,4 +1,4 @@
-﻿import { afterEach, test } from "node:test";
+import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { AxiosError } from "axios";
 import { apiClient } from "@/api/api-client.ts";
@@ -51,10 +51,13 @@ const item = {
       calculator: { id: c, name: "Example" },
     },
   },
+  user: null,
   hasFeedback: false,
+  feedbackCount: 0,
 };
+const { feedbackCount: _historyCount, ...detailItem } = item;
 const detail = {
-  ...item,
+  ...detailItem,
   modelVersionId: m,
   answers: [{ questionId: q, value: false }],
   modelVersion: {

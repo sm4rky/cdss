@@ -55,13 +55,16 @@ const modelSummary = z.object({
 });
 export const historyItemSchema = z.object({
   id: z.uuid(),
+  user: z.object({ id: z.uuid(), name: z.string().nullable() }).nullable(),
   createdAt: z.iso.datetime({ offset: true }),
   score,
   decisionOption: decision,
   modelVersion: modelSummary,
   hasFeedback: z.boolean(),
 });
-export const historySchema = paginatedSchema(historyItemSchema);
+export const historySchema = paginatedSchema(
+  historyItemSchema.extend({ feedbackCount: z.number().int().nonnegative() }),
+);
 export const feedbackSchema = z.object({
   id: z.uuid(),
   assessmentId: z.uuid(),

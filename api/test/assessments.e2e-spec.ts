@@ -375,6 +375,52 @@ describe('Assessments and feedback (PostgreSQL)', () => {
     expect(saved.score.toString()).toBe('0');
     expect(saved.modelVersionId).toBe(model.id);
   });
+  it('returns only submitter id/name in history and detail, including anonymous and unnamed users', async () => {
+    await prisma.user.update({
+      where: { id: actor },
+      data: { name: 'Test submitter' },
+    });
+    const cases = [
+      { token: 'clinician', expected: { id: actor, name: 'Test submitter' } },
+      {
+        token: 'public',
+        expected: {
+          id: (
+            await prisma.user.findUniqueOrThrow({
+              where: { sub: marker + '-public' },
+            })
+          ).id,
+          name: null,
+        },
+      },
+      { token: '', expected: null },
+    ];
+    for (const { token, expected } of cases) {
+      const submission = await call('POST', execution(), body(false), token);
+      expect(submission.statusCode).toBe(201);
+      const id = submission.json<TestResponse>().id;
+      const detail = await call(
+        'GET',
+        '/assessments/' + id,
+        undefined,
+        'clinician',
+      );
+      expect(detail.statusCode).toBe(200);
+      expect(detail.json<{ user: unknown }>().user).toEqual(expected);
+      const list = await call(
+        'GET',
+        '/assessments?search=' + id,
+        undefined,
+        'clinician',
+      );
+      expect(list.statusCode).toBe(200);
+      expect(
+        list
+          .json<{ items: { user: unknown }[] }>()
+          .items.map((row) => row.user),
+      ).toEqual([expected]);
+    }
+  });
   it('validates answer scope, types, duplicates and rejects client-owned result/identity', async () => {
     const qs = model.calculatorVersion.questions;
     const invalid = [
@@ -590,8 +636,17 @@ describe('Assessments and feedback (PostgreSQL)', () => {
       id: string;
       score: string;
       hasFeedback: boolean;
+      feedbackCount: number;
     }[];
     expect(items.every((i) => typeof i.hasFeedback === 'boolean')).toBe(true);
+    expect(
+      items.every(
+        (i) =>
+          Number.isInteger(i.feedbackCount) &&
+          i.feedbackCount >= 0 &&
+          i.hasFeedback === i.feedbackCount > 0,
+      ),
+    ).toBe(true);
     for (let i = 0; i < items.length; i++)
       expect(
         (

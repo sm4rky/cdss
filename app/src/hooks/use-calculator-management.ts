@@ -1,5 +1,6 @@
 ﻿import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from 'react-oidc-context';
+import { useInfiniteQuery } from '@tanstack/react-query';
 import { useCurrentUser } from '@/hooks/use-current-user';
 import * as api from '@/api/calculator-management.api';
 import {
@@ -62,6 +63,30 @@ export function useCalculator(c: string) {
     queryKey: calculatorManagementKeys.calculator(a.subject, c),
     queryFn: ({ signal }) => api.getCalculator(a.token, c, signal),
     enabled: a.enabled && !!c,
+    retry: false,
+  });
+}
+// Paginated choices reuse the management endpoint without truncating at 100.
+export function useCalculatorFilterOptions() {
+  const a = useManagementAccess();
+  return useInfiniteQuery({
+    queryKey: [...calculatorManagementKeys.root(a.subject), 'filter-options'],
+    initialPageParam: 1,
+    queryFn: ({ pageParam, signal }) =>
+      api.getManagedCalculators(
+        a.token,
+        {
+          page: pageParam,
+          pageSize: 100,
+          sortBy: 'name',
+          sortOrder: 'asc',
+        },
+        signal,
+      ),
+    getNextPageParam: (last) =>
+      last.page < last.totalPages ? last.page + 1 : undefined,
+    enabled: a.enabled,
+    staleTime: 60_000,
     retry: false,
   });
 }
