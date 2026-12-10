@@ -1,9 +1,9 @@
-import { z } from "zod";
+import { z } from 'zod';
 import {
   paginationQuerySchema,
   paginatedSchema,
-} from "@/schemas/pagination.schema";
-import { questionTypeSchema } from "@/schemas/calculator-management.schema";
+} from '@/schemas/pagination.schema';
+import { questionTypeSchema } from '@/schemas/calculator-management.schema';
 const option = z.object({
   id: z.uuid(),
   label: z.string(),
@@ -117,7 +117,7 @@ const utcDate = z
       Number.isFinite(date.getTime()) &&
       date.toISOString().slice(0, 10) === value
     );
-  }, "Invalid UTC calendar date");
+  }, 'Invalid UTC calendar date');
 const scopeFilters = {
   calculatorId: z.uuid().optional(),
   calculatorVersionId: z.uuid().optional(),
@@ -130,21 +130,21 @@ const orderedDates = (q: { from?: string; to?: string }) =>
 export const assessmentStatsQuerySchema = z
   .strictObject(scopeFilters)
   .refine(orderedDates, {
-    message: "from must be on or before to",
-    path: ["to"],
+    message: 'from must be on or before to',
+    path: ['to'],
   });
 export const assessmentListQuerySchema = paginationQuerySchema
   .extend({
     ...scopeFilters,
     decisionOptionId: z.uuid().optional(),
     search: z.string().trim().max(200).optional(),
-    hasFeedback: z.enum(["true", "false"]).optional(),
-    sortBy: z.enum(["createdAt", "score"]).default("createdAt"),
-    sortDirection: z.enum(["asc", "desc"]).default("desc"),
+    hasFeedback: z.enum(['true', 'false']).optional(),
+    sortBy: z.enum(['createdAt', 'score']).default('createdAt'),
+    sortDirection: z.enum(['asc', 'desc']).default('desc'),
   })
   .refine(orderedDates, {
-    message: "from must be on or before to",
-    path: ["to"],
+    message: 'from must be on or before to',
+    path: ['to'],
   });
 export type AssessmentListQuery = z.input<typeof assessmentListQuerySchema>;
 export type AssessmentStatsQuery = z.input<typeof assessmentStatsQuerySchema>;
@@ -152,3 +152,17 @@ export type FeedbackRequest = z.input<typeof feedbackRequestSchema>;
 export type AssessmentHistory = z.infer<typeof historySchema>;
 export type AssessmentStats = z.infer<typeof statsSchema>;
 export type Feedback = z.infer<typeof feedbackSchema>;
+
+// Extra display context is captured from the form at submission time, not fetched
+// from the current publication. It is frontend cache metadata, not an API DTO.
+export const assessmentResultSchema = submittedAssessmentSchema.extend({
+  context: z
+    .object({
+      calculatorName: z.string(),
+      questionnaireVersion: z.number().int().positive(),
+      answeredQuestions: z.number().int().nonnegative(),
+      totalQuestions: z.number().int().nonnegative(),
+    })
+    .optional(),
+});
+export type AssessmentResult = z.infer<typeof assessmentResultSchema>;

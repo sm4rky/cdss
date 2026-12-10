@@ -140,10 +140,15 @@ export function CalculatorQuestionPage() {
         workflow.workflowId
       )
         return;
-      client.setQueryData(
-        assessmentKeys.result(workflow.subject, result.id),
-        result,
-      );
+      client.setQueryData(assessmentKeys.result(workflow.subject, result.id), {
+        ...result,
+        context: {
+          calculatorName: form.calculatorName,
+          questionnaireVersion: workflow.version,
+          answeredQuestions: body.answers.length,
+          totalQuestions: form.questions.length,
+        },
+      });
       useAssessmentWorkflow.getState().clear(workflow.workflowId);
       client.removeQueries({
         queryKey: assessmentKeys.workflowForm(

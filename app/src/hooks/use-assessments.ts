@@ -1,5 +1,6 @@
 ﻿import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from 'react-oidc-context';
+import { skipToken } from '@tanstack/react-query';
 import { useCurrentUser } from '@/hooks/use-current-user';
 import * as api from '@/api/assessments.api';
 import {
@@ -9,6 +10,8 @@ import {
   type AssessmentListQuery,
   type AssessmentStatsQuery,
   type FeedbackRequest,
+  type AssessmentResult,
+  type AssessmentDetail,
 } from '@/schemas/assessment.schema';
 
 export const assessmentKeys = {
@@ -96,6 +99,18 @@ export function useAssessment(id: string) {
     retry: false,
   });
 }
+// Only the response from this account's own submit can populate this cache.
+// Public users never fall back to clinician-only assessment retrieval.
+export function useAssessmentResult(id: string) {
+  const a = useAssessmentAccess();
+  return useQuery<AssessmentResult>({
+    queryKey: assessmentKeys.result(a.subject, id),
+    queryFn: skipToken,
+    enabled: false,
+    staleTime: Infinity,
+    gcTime: Infinity,
+  });
+}
 export function useAssessmentStats(query: AssessmentStatsQuery = {}) {
   const a = useAssessmentAccess();
   return useQuery({
@@ -143,10 +158,14 @@ export function usePutMyFeedback(id: string) {
       return api.putMyFeedback(a.token ?? '', id, body);
     },
     retry: false,
-    onMutate: () => ({ subject: a.subject }),
-    onSuccess: async (_data, _variables, context) => {
+    onMutate: () => ({ subject: a.subject, assessmentId: id }),
+    onSuccess: async (data, _variables, context) => {
       const root = assessmentKeys.root(context.subject);
       await client.cancelQueries({ queryKey: root });
+      client.setQueryData<AssessmentDetail>(
+        assessmentKeys.detail(context.subject, context.assessmentId),
+        (old) => (old ? { ...old, myFeedback: data, hasFeedback: true } : old),
+      );
       await client.invalidateQueries({ queryKey: root });
     },
   });

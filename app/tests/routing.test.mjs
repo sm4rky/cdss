@@ -76,7 +76,7 @@ const { clinicianNavigation, isNavigationItemActive } = await import('@/config/n
 const publicRoutes = [
   ['/calculators', 'Clinical Decision Support'],
   ['/calculators/c1/versions/v1/questions/1', 'Questionnaire unavailable'],
-  ['/results/a1', 'Calculator result'],
+  ['/results/a1', 'Result unavailable'],
 ];
 const clinicianRoutes = [
   ['/calculators-management', 'Calculators management'],
@@ -112,6 +112,8 @@ let managementRequests;
 let managementTransport;
 let questionnaireTransport;
 let questionnaireRequests;
+let resultRequests;
+let resultTransport;
 const calculatorId = '66122e75-2bc8-4377-a782-df7600a11013';
 const versionId = '76122e75-2bc8-4377-a782-df7600a11013';
 const modelId = '86122e75-2bc8-4377-a782-df7600a11013';
@@ -204,6 +206,8 @@ beforeEach(() => {
   publicRequests = [];
   managementRequests = [];
   questionnaireRequests = [];
+  resultRequests = [];
+  resultTransport = async config => response(config,404,{message:'Missing assessment'});
   questionnaireTransport = async config => response(config, 200, {
     calculatorId: config.url.split('/')[2], calculatorName: 'IBCS', calculatorVersionId: 'e26144ba-a1eb-4c91-8096-b2c182bba3cb', modelVersionId: '1cda36d7-1881-4db3-991b-e27cc5570f2a',
     questions: [{ id: '44e368e0-f538-45b7-83ba-b954acc58c44', prompt: 'Synthetic question?', type: 'YES_NO', position: 1, options: [] }],
@@ -236,6 +240,10 @@ beforeEach(() => {
       role,
     });
   apiClient.defaults.adapter = (config) => {
+    if (/^\/assessments\/[0-9a-f-]{36}(\/feedback\/me)?$/.test(config.url)) {
+      resultRequests.push(config);
+      return resultTransport(config);
+    }
     if (config.url.endsWith('/assessment-form') || /\/calculators\/[^/]+\/assessments$/.test(config.url)) {
       questionnaireRequests.push(config);
       return questionnaireTransport(config);
@@ -1857,4 +1865,112 @@ test('leaving selection while Start is loading cancels the read and does not nav
   await act(async () => finish());
   assert.equal(router.state.location.pathname, '/results/previous');
   assert.equal(useAssessmentWorkflow.getState().active, null);
+});
+
+function resultReceipt() {
+  return { id:calculatorId,calculatorId,calculatorVersionId:versionId,modelVersionId:modelId,score:'68.5432',decision:{id:versionId,label:'Calculated original decision'},createdAt:audit.createdAt,context:{calculatorName:'Original calculator',questionnaireVersion:3,answeredQuestions:2,totalQuestions:6} };
+}
+function resultDetail() {
+  return { id:calculatorId,modelVersionId:modelId,score:'68.5',createdAt:audit.createdAt,decisionOption:{id:versionId,label:'Calculated original decision'},hasFeedback:true,
+    answers:[{questionId:calculatorId,value:false}], modelVersion:{id:modelId,version:7,calculatorVersion:{id:versionId,version:3,calculator:{id:calculatorId,name:'Original calculator'},questions:workflowFixture().questions,decisionOptions:[{id:versionId,label:'Calculated original decision',position:20},{id:modelId,label:'Independent decision',position:10}]}},
+    feedbackSummary:[{decisionOptionId:modelId,count:99}],myFeedback:null };
+}
+async function openResult(state='anonymous', {receipt=true,detail=resultDetail()}={}) {
+  role=state==='anonymous'?'PUBLIC':state;
+  if(state!=='anonymous')auth=authenticated();
+  resultTransport=async config=>response(config,200,detail);
+  await mount('/calculators');await waitFor(()=>pageText()==='Clinical Decision Support');
+  await act(async()=>{if(receipt)client.setQueryData(assessmentKeys.result(state==='anonymous'?'anonymous':'verified-sub',calculatorId),resultReceipt());await router.navigate(`/results/${calculatorId}`);});
+  await waitFor(()=>container.textContent.includes('Calculated original decision'));
+}
+function feedbackSection(){return container.querySelector('[aria-labelledby="clinical-feedback-heading"]');}
+function feedbackButton(label){return [...feedbackSection().querySelectorAll('button')].find(b=>b.textContent.trim()===label);}
+test('anonymous result uses the saved submit response with metadata and preserves sign-in destination',async()=>{
+ let options;auth.signinRedirect=async value=>{options=value;};
+ await openResult();
+ assert.equal(container.querySelector('[data-layout]').dataset.layout,'public');
+ assert.match(container.textContent,/Original calculator v3/);assert.match(container.textContent,/68.5%/);assert.match(container.textContent,/2 of 6/);
+ assert.equal(resultRequests.length,0);assert.equal(questionnaireRequests.length,0);
+ assert.equal(feedbackSection().querySelector('[role="radiogroup"]'),null);
+ await act(async()=>feedbackButton('Sign in').click());
+ assert.deepEqual(options,{state:{returnTo:`/results/${calculatorId}`}});
+ assert.equal(resultRequests.length,0);
+});
+test('PUBLIC result has no feedback request and account switching uses interactive reauthentication',async()=>{
+ let options;auth=authenticated();auth.signinRedirect=async value=>{options=value;};
+ await openResult('PUBLIC');
+ assert.equal(feedbackSection().querySelector('[role="radiogroup"]'),null);
+ assert.equal(resultRequests.length,0);
+ await act(async()=>feedbackButton('Sign in with another account').click());
+ assert.deepEqual(options,{state:{returnTo:`/results/${calculatorId}`},prompt:'login select_account'});
+ assert.equal(silentCalls,0);
+});
+test('clinician refresh retrieves persisted result and own feedback using original version options',async()=>{
+ await openResult('CLINICIAN',{receipt:false});
+ await waitFor(()=>!!feedbackSection().querySelector('[role="radiogroup"]'));
+ assert.equal(container.querySelector('[data-layout]').dataset.layout,'clinician');
+ assert.match(container.textContent,/Model versionv7/);
+ assert.deepEqual([...feedbackSection().querySelectorAll('label')].map(row=>row.textContent),['Independent decision','Calculated original decision']);
+ assert.equal(feedbackSection().querySelectorAll('[role="radio"][data-checked]').length,0);
+ assert.equal(feedbackButton('Submit feedback').disabled,true);
+ assert.equal(container.textContent.includes('99'),false);
+ assert.equal(resultRequests.filter(r=>r.method==='get').length,1);
+ assert.equal(resultRequests.some(r=>r.method==='post'),false);
+});
+test('feedback creates once, displays persisted own decision, supports edit and cancels without writes',async()=>{
+ const detail=resultDetail();await openResult('CLINICIAN',{detail});
+ await waitFor(()=>!!feedbackSection().querySelector('[role="radiogroup"]'));
+ let finish;
+ resultTransport=config=>config.method==='put'?new Promise(resolve=>{finish=()=>{detail.myFeedback={id:modelId,assessmentId:calculatorId,reviewerId:'b47cb33a-d888-4aa0-a34a-f452ef990e48',decisionOptionId:JSON.parse(config.data).decisionOptionId,createdAt:audit.createdAt,updatedAt:audit.updatedAt};resolve(response(config,200,detail.myFeedback));};}):Promise.resolve(response(config,200,detail));
+ await act(async()=>[...feedbackSection().querySelectorAll('label')].find(row=>row.textContent==='Independent decision').click());
+ const submit=feedbackButton('Submit feedback');await act(async()=>{submit.click();submit.click();});await waitFor(()=>!!finish);
+ assert.equal(resultRequests.filter(r=>r.method==='put').length,1);assert.equal(feedbackButton('Saving...').disabled,true);
+ await act(async()=>finish());await waitFor(()=>feedbackSection().textContent.includes('Feedback submitted'));
+ assert.match(container.textContent,/68.5%/);assert.match(container.textContent,/Calculated original decision/);
+ await act(async()=>feedbackButton('Edit feedback').click());
+ assert.ok([...feedbackSection().querySelectorAll('label')].find(row=>row.textContent==='Independent decision').querySelector('[data-checked]'));
+ await act(async()=>[...feedbackSection().querySelectorAll('label')].find(row=>row.textContent==='Calculated original decision').click());
+ await act(async()=>feedbackButton('Cancel').click());
+ assert.match(feedbackSection().textContent,/Independent decision/);assert.equal(resultRequests.filter(r=>r.method==='put').length,1);
+ await act(async()=>feedbackButton('Edit feedback').click());
+ await act(async()=>[...feedbackSection().querySelectorAll('label')].find(row=>row.textContent==='Calculated original decision').click());
+ await act(async()=>feedbackButton('Save changes').click());await waitFor(()=>!!finish && resultRequests.filter(r=>r.method==='put').length===2);
+ await act(async()=>finish());await waitFor(()=>feedbackSection().textContent.includes('Feedback submitted') && feedbackSection().textContent.includes('Calculated original decision'));
+ assert.match(feedbackSection().textContent,/Calculated original decision/);
+ assert.equal(resultRequests.some(r=>r.method==='delete'),false);
+});
+test('feedback retrieval errors keep result visible and retry does not assume missing own feedback',async()=>{
+ await openResult('CLINICIAN');await waitFor(()=>!!feedbackSection().querySelector('[role="radiogroup"]'));
+ resultTransport=async config=>response(config,503,{message:'Internal private feedback error'});
+ await act(async()=>client.invalidateQueries({queryKey:assessmentKeys.detail('verified-sub',calculatorId)}));
+ await waitFor(()=>feedbackSection().textContent.includes('could not be loaded'));
+ assert.match(container.textContent,/68.5%/);assert.equal(feedbackSection().querySelector('[role="radiogroup"]'),null);
+ assert.equal(container.textContent.includes('Internal private feedback error'),false);
+ const detail=resultDetail();detail.myFeedback={id:modelId,assessmentId:calculatorId,reviewerId:'b47cb33a-d888-4aa0-a34a-f452ef990e48',decisionOptionId:modelId,createdAt:audit.createdAt,updatedAt:audit.updatedAt};
+ resultTransport=async config=>response(config,200,detail);
+ await act(async()=>feedbackButton('Retry feedback').click());await waitFor(()=>feedbackSection().textContent.includes('Feedback submitted'));
+});
+test('failed feedback preserves the selection and switching accounts never exposes the previous feedback',async()=>{
+ const detail=resultDetail();await openResult('CLINICIAN',{detail});await waitFor(()=>!!feedbackSection().querySelector('[role="radiogroup"]'));
+ resultTransport=async config=>config.method==='put'?response(config,503,{message:'Internal failure'}):response(config,200,detail);
+ await act(async()=>[...feedbackSection().querySelectorAll('label')].find(row=>row.textContent==='Independent decision').click());
+ await act(async()=>feedbackButton('Submit feedback').click());await waitFor(()=>feedbackSection().textContent.includes('could not be saved'));
+ assert.ok([...feedbackSection().querySelectorAll('label')].find(row=>row.textContent==='Independent decision').querySelector('[data-checked]'));
+ role='PUBLIC';auth={...auth,user:{access_token:'other-token',profile:{sub:'other-sub'}}};
+ await act(async()=>root.render(tree()));await waitFor(()=>pageText()==='Result unavailable');
+ assert.equal(container.textContent.includes('Independent decision'),false);assert.equal(container.querySelector('[role="radiogroup"]'),null);
+});
+for(const status of [401,403,404,503])test(`result retrieval ${status} is safe without preview or resubmission`,async()=>{
+ role='CLINICIAN';auth=authenticated();resultTransport=async config=>response(config,status,{message:'Private internals'});
+ await mount(`/results/${calculatorId}`);await waitFor(()=>pageText()==='Result unavailable');
+ assert.equal(container.textContent.includes('Private internals'),false);assert.equal(questionnaireRequests.length,0);assert.equal(resultRequests.filter(r=>r.method!=='get').length,0);
+});
+test('missing guest receipt and arbitrary assessment IDs do not trigger protected retrieval',async()=>{
+ await mount(`/results/${calculatorId}`);await waitFor(()=>pageText()==='Result unavailable');assert.equal(resultRequests.length,0);assert.match(container.textContent,/Public result retrieval after a refresh is not supported/);
+ await navigate('/results/invalid');assert.match(container.textContent,/URL is invalid/);assert.equal(resultRequests.length,0);
+});
+test('Start new assessment resets transient workflow without deleting saved assessment or feedback',async()=>{
+ await openResult();useAssessmentWorkflow.getState().start({subject:'anonymous',calculatorId,calculatorVersionId:versionId,modelVersionId:modelId,version:3});
+ await act(async()=>[...container.querySelectorAll('button')].find(b=>b.textContent==='Start new assessment').click());await waitFor(()=>router.state.location.pathname==='/calculators');
+ assert.equal(useAssessmentWorkflow.getState().active,null);assert.ok(client.getQueryData(assessmentKeys.result('anonymous',calculatorId)));assert.equal(resultRequests.length,0);
 });
