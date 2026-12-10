@@ -44,13 +44,6 @@ export function QuestionnairePublishDialog({
     questionnaire.status === 'READY' &&
     model?.status === 'READY' &&
     modelId !== calculator.publication?.modelVersionId;
-  const help = questionnaire.status !== 'READY'
-    ? 'This questionnaire must be Ready before publishing.'
-    : !questionnaire.modelVersions.some((item) => item.status === 'READY')
-      ? 'No Ready models available for this questionnaire.'
-      : modelId === calculator.publication?.modelVersionId
-        ? 'This model is currently published.'
-        : null;
 
   async function confirm() {
     if (!eligible || !modelId || publish.isPending) return;
@@ -121,7 +114,6 @@ export function QuestionnairePublishDialog({
               <SelectTrigger
                 id="questionnaire-publish-model"
                 className="w-full"
-                aria-describedby={help ? 'questionnaire-publish-help' : undefined}
               >
                 <SelectValue placeholder="Select model" />
               </SelectTrigger>
@@ -144,12 +136,6 @@ export function QuestionnairePublishDialog({
                 )}
               </SelectContent>
             </Select>
-            {help && <p
-              id="questionnaire-publish-help"
-              className="text-xs text-muted-foreground"
-            >
-              {help}
-            </p>}
           </div>
           {failure && (
             <p role="alert" className="text-sm text-destructive">
