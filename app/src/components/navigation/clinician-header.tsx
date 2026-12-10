@@ -1,7 +1,6 @@
 import { Bell, LogOut, UserRound } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
-import { SidebarTrigger, useSidebar } from '@/components/ui/sidebar';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -20,7 +19,6 @@ import { useLogout } from '@/hooks/use-logout';
 import type { AppUser } from '@/types/auth';
 
 export function ClinicianHeader({ user }: { user: AppUser }) {
-  const { open } = useSidebar();
   const { pathname } = useLocation();
   const section = clinicianNavigation.find((item) =>
     isNavigationItemActive(item, pathname),
@@ -39,12 +37,6 @@ export function ClinicianHeader({ user }: { user: AppUser }) {
         CDSS
       </Link>
       <div className="hidden min-w-0 items-center gap-3 md:flex">
-        <SidebarTrigger
-          className="size-11"
-          aria-expanded={open}
-          aria-label={open ? 'Collapse sidebar' : 'Expand sidebar'}
-          title={open ? 'Collapse sidebar' : 'Expand sidebar'}
-        />
         <span className="truncate text-sm font-medium">
           {section?.label ?? 'CDSS'}
         </span>
@@ -61,15 +53,7 @@ export function ClinicianHeader({ user }: { user: AppUser }) {
         >
           <Bell aria-hidden="true" />
         </Button>
-        <Button
-          variant="outline"
-          className="hidden h-11 md:inline-flex"
-          disabled={isSigningOut}
-          onClick={signOut}
-        >
-          <LogOut aria-hidden="true" /> Sign out
-        </Button>
-        <div className="md:hidden">
+        <div>
           <DropdownMenu>
             <DropdownMenuTrigger
               render={

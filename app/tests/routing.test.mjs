@@ -636,8 +636,14 @@ test('desktop sidebar links, active state, collapse and expansion work', async (
   assert.equal(toggle.getAttribute('aria-expanded'), 'false');
   await act(async () => { toggle.click(); });
   assert.equal(container.querySelector('[data-slot="sidebar"]').dataset.state, 'expanded');
-  assert.ok(container.querySelector('[data-sidebar="footer"]').textContent.includes('User'));
-  assert.ok(container.querySelector('[data-sidebar="footer"]').textContent.includes('CLINICIAN'));
+  assert.equal(container.querySelector('[data-sidebar="footer"]'), null);
+  assert.equal([...container.querySelectorAll('button')].some((button) => button.textContent.includes('Sign out')), false);
+  await act(async () => { container.querySelector('[aria-label="Account menu"]').click(); });
+  await waitFor(() => !!document.querySelector('[role="menu"]'));
+  const menu = document.querySelector('[role="menu"]');
+  assert.ok(menu.textContent.includes('User'));
+  assert.ok(menu.textContent.includes('CLINICIAN'));
+  assert.ok(menu.textContent.includes('Sign out'));
   assert.equal(requests.length, 1);
 });
 
