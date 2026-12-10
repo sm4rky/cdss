@@ -408,7 +408,6 @@ describe('Calculator management (PostgreSQL)', () => {
     for (const [weight, thresholds] of [
       ['99.99', ['0', '50']],
       ['100', ['1', '50']],
-      ['100', ['0', '0']],
     ] as const) {
       const body = scoring(v);
       body.questionRules[0].weight = weight;
@@ -433,6 +432,46 @@ describe('Calculator management (PostgreSQL)', () => {
     expect(await ok('POST', `${vPath(v.id)}/confirm`)).toEqual(
       await ok('GET', vPath(v.id)),
     );
+  });
+  it('confirms tied thresholds at 0, an interior score, and 100; rejects decreasing thresholds', async () => {
+    const draft = await version(false);
+    await ok('PUT', `${vPath(draft.id)}/questionnaire`, {
+      questions: questionnaire.questions,
+      decisionOptions: Array.from({ length: 6 }, (_, i) => ({
+        label: `Decision ${i + 1}`,
+        position: i + 1,
+      })),
+    });
+    const v = await ok<QuestionnaireResponseDto>(
+      'POST',
+      `${vPath(draft.id)}/confirm`,
+    );
+    for (const thresholds of [
+      ['0', '35', '35', '35', '35', '100'],
+      ['0', '0', '0', '0', '0', '0'],
+      ['0', '100', '100', '100', '100', '100'],
+    ]) {
+      const m = await model(v);
+      const body = scoring(v);
+      body.decisionRules.forEach((rule, i) => {
+        rule.minScore = thresholds[i];
+      });
+      await ok('PUT', `${mPath(v.id, m.id)}/scoring`, body);
+      const confirmed = await ok<ModelResponseDto>(
+        'POST',
+        `${mPath(v.id, m.id)}/confirm`,
+      );
+      expect(confirmed.status).toBe('READY');
+    }
+    const m = await model(v);
+    const body = scoring(v);
+    body.decisionRules.forEach((rule, i) => {
+      rule.minScore = ['0', '35', '34.9999', '50', '70', '100'][i];
+    });
+    await ok('PUT', `${mPath(v.id, m.id)}/scoring`, body);
+    expect(
+      (await call('POST', `${mPath(v.id, m.id)}/confirm`)).statusCode,
+    ).toBe(400);
   });
   it('clones structure with new UUIDs and copies MANUAL scoring with lineage', async () => {
     const v = await version();
@@ -469,6 +508,33 @@ describe('Calculator management (PostgreSQL)', () => {
     expect(
       (await call('POST', `${vPath(clone.id)}/models`, {})).statusCode,
     ).toBe(409);
+  });
+  it('duplicates READY training sources into editable MANUAL drafts with scoring and lineage', async () => {
+    const v = await version();
+    for (const source of ['TRAINING', 'TRAINING_EDITED'] as const) {
+      const m = await model(v);
+      await ok('PUT', `${mPath(v.id, m.id)}/scoring`, scoring(v));
+      await ok('POST', `${mPath(v.id, m.id)}/confirm`);
+      await prisma.modelVersion.update({
+        where: { id: m.id },
+        data: { source },
+      });
+      const original = await ok<ModelResponseDto>('GET', mPath(v.id, m.id));
+      const duplicate = await ok<ModelResponseDto>(
+        'POST',
+        `${vPath(v.id)}/models`,
+        { sourceModelVersionId: m.id },
+      );
+      expect(duplicate).toMatchObject({
+        status: 'DRAFT',
+        source: 'MANUAL',
+        parentModelId: m.id,
+        trainingRunId: null,
+      });
+      expect(duplicate.questionRules).toEqual(original.questionRules);
+      expect(duplicate.decisionRules).toEqual(original.decisionRules);
+      await ok('PUT', `${mPath(v.id, duplicate.id)}/scoring`, scoring(v));
+    }
   });
   it('allocates sequential versions under simultaneous PostgreSQL requests', async () => {
     const responses = await Promise.all(

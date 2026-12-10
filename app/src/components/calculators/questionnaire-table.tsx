@@ -1,11 +1,17 @@
 import { Link, useNavigate } from 'react-router-dom';
-import { CircleCheck, Copy } from 'lucide-react';
+import { CircleCheck, MoreHorizontal } from 'lucide-react';
 import { toast } from 'sonner';
 import { useCreateQuestionnaire } from '@/hooks/use-calculator-management';
 import type { CalculatorDetail } from '@/schemas/calculator-management.schema';
 import { getCalculatorApiError } from '@/lib/calculator-api-error';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import {
   Table,
   TableBody,
@@ -25,6 +31,14 @@ export function QuestionnaireTable({
   const navigate = useNavigate();
   async function createDraft(sourceVersionId?: string) {
     if (create.isPending) return;
+    if (
+      sourceVersionId &&
+      !calculator.versions.some(
+        (version) =>
+          version.id === sourceVersionId && version.status === 'READY',
+      )
+    )
+      return;
     try {
       const version = await create.mutateAsync(
         sourceVersionId ? { sourceVersionId } : {},
@@ -109,20 +123,46 @@ export function QuestionnaireTable({
                 <DateWithTooltip value={version.updatedAt} />
               </TableCell>
               <TableCell>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={`Duplicate questionnaire v${version.version}`}
-                  title={
-                    version.status === 'READY'
-                      ? 'Duplicate as a new draft'
-                      : 'Only Ready questionnaires can be duplicated'
-                  }
-                  disabled={version.status !== 'READY' || create.isPending}
-                  onClick={() => void createDraft(version.id)}
-                >
-                  <Copy className="size-4" strokeWidth={1.5} aria-hidden />
-                </Button>
+                <div className="flex justify-end">
+                  <DropdownMenu>
+                    <DropdownMenuTrigger
+                      render={
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          disabled={create.isPending}
+                          aria-label={`Actions for questionnaire v${version.version}`}
+                        />
+                      }
+                    >
+                      <MoreHorizontal
+                        className="size-4"
+                        strokeWidth={1.5}
+                        aria-hidden
+                      />
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="w-44">
+                      {version.status === 'READY' ? (
+                        <DropdownMenuItem
+                          disabled={create.isPending}
+                          onClick={() => void createDraft(version.id)}
+                        >
+                          Duplicate questionnaire
+                        </DropdownMenuItem>
+                      ) : (
+                        <DropdownMenuItem
+                          render={
+                            <Link
+                              to={`/calculators-management/${calculator.id}/versions/${version.id}/edit`}
+                            />
+                          }
+                        >
+                          Edit
+                        </DropdownMenuItem>
+                      )}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
               </TableCell>
             </TableRow>
           ))}

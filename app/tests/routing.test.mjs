@@ -84,7 +84,7 @@ const clinicianRoutes = [
   ['/calculators-management/c1/versions/v1/models/m1', 'Model not found'],
   [
     '/calculators-management/c1/versions/v1/models/m1/edit',
-    'Model weight editor',
+    'Model not found',
   ],
   ['/assessments', 'Assessment history'],
   ['/assessments/a1', 'Assessment details'],
@@ -412,7 +412,7 @@ test('pending application role renders no protected page and does not redirect',
   await act(async () => {
     release();
   });
-  await waitFor(() => pageText() === 'Model weight editor');
+  await waitFor(() => pageText() === 'Model not found');
   assert.deepEqual(router.state.matches.at(-1).params, {
     id: 'c1',
     versionId: 'v1',
@@ -1082,8 +1082,21 @@ test('questionnaire table duplicates only Ready versions and creates empty draft
   await mount(`/calculators-management/${calculatorId}`);
   await waitFor(() => pageText() === calculator.name);
   await clickTab('Questionnaire');
-  assert.equal(container.querySelector('[aria-label="Duplicate questionnaire v2"]').disabled, true);
-  await act(async () => container.querySelector('[aria-label="Duplicate questionnaire v1"]').click());
+  await act(async () => container.querySelector('[aria-label="Actions for questionnaire v2"]').click());
+  await waitFor(() => !!document.querySelector('[role="menuitem"]'));
+  assert.deepEqual([...document.querySelectorAll('[role="menuitem"]')].map(item => item.textContent), ['Edit']);
+  assert.equal(document.querySelector('[role="menuitem"]').getAttribute('href'), `/calculators-management/${calculatorId}/versions/${draftId}/edit`);
+  await act(async () => document.querySelector('[role="menuitem"]').click());
+  await waitFor(() => router.state.location.pathname.endsWith(`/versions/${draftId}/edit`));
+  assert.equal(managementRequests.some(config => config.method === 'post'), false);
+  await navigate(`/calculators-management/${calculatorId}`);
+  await waitFor(() => !!container.querySelector('[role="tab"]'));
+  await clickTab('Questionnaire');
+  await act(async () => container.querySelector('[aria-label="Actions for questionnaire v1"]').click());
+  await waitFor(() => !!document.querySelector('[role="menuitem"]'));
+  assert.deepEqual([...document.querySelectorAll('[role="menuitem"]')].map(item => item.textContent), ['Duplicate questionnaire']);
+  assert.equal(document.querySelectorAll('[role="menuitem"] svg').length, 0);
+  await act(async () => document.querySelector('[role="menuitem"]').click());
   await waitFor(() => router.state.location.pathname.endsWith(`/versions/${draftId}/edit`));
   assert.deepEqual(JSON.parse(managementRequests.find(config => config.method === 'post').data), { sourceVersionId: versionId });
   await navigate(`/calculators-management/${calculatorId}`);
@@ -1256,6 +1269,7 @@ test('model details handle invalid IDs, missing models, access errors and retry'
   let status = 403;
   managementTransport = async config => config.url.includes('/models/') ? response(config, status, status === 200 ? modelFixture() : { message: 'Model unavailable.' }) : response(config, 200, config.url.includes('/versions/') ? { ...editorFixture(), status: 'READY' } : detailFixture());
   await mount('/calculators-management/c1/versions/v1/models/m1');
+  await waitFor(() => pageText() === 'Model not found');
   assert.equal(pageText(), 'Model not found');
   assert.equal(managementRequests.length, 0);
   const path = `/calculators-management/${calculatorId}/versions/${versionId}/models/${modelId}`;
@@ -1267,4 +1281,378 @@ test('model details handle invalid IDs, missing models, access errors and retry'
   status = 404;
   await navigate(path.replace(modelId, calculatorId));
   await waitFor(() => pageText() === 'Model not found');
+});
+
+function mockRelativeModelEditor({ failSave = false, failConfirm = false, initial = { ...modelFixture(), status: 'DRAFT', questionRules: modelFixture().questionRules.map(rule => rule.scoringMethod === 'SINGLE_OPTION' ? { ...rule, optionRules: [{ questionOptionId: calculatorId, weight: '1' }, { questionOptionId: modelId, weight: '3' }] } : rule) } } = {}) {
+  let model = initial;
+  managementTransport = async config => {
+    if (config.url.endsWith('/scoring')) {
+      if (failSave) return response(config, 409, { message: 'Scoring could not be saved.' });
+      model = { ...model, ...JSON.parse(config.data) };
+      return response(config, 200, model);
+    }
+    if (config.url.endsWith('/confirm')) {
+      if (failConfirm) return response(config, 409, { message: 'Confirmation could not be completed.' });
+      model = { ...model, status: 'READY' };
+      return response(config, 200, model);
+    }
+    return response(config, 200, config.url.includes('/models/') ? model : config.url.includes('/versions/') ? { ...editorFixture(), status: 'READY', modelVersions: [model] } : detailFixture());
+  };
+}
+const modelEditPath = () => `/calculators-management/${calculatorId}/versions/${versionId}/models/${modelId}/edit`;
+
+function editorButton(label) { return [...container.querySelectorAll('button')].find(el => el.textContent === label); }
+
+test('relative question mode replaces percentage inputs with text and references a question without changing proportions', async () => {
+  role = 'CLINICIAN'; auth = authenticated(); mockRelativeModelEditor();
+  await mount(modelEditPath());
+  await waitFor(() => !!container.querySelector(`#weight-${calculatorId}`));
+  await act(async () => container.querySelector('[role="switch"][aria-label="Relative question weights"]').click());
+  assert.equal(container.querySelector(`#weight-${calculatorId}`), null);
+  assert.equal(container.querySelector(`#relative-question-${calculatorId}`).value, '60.00');
+  await act(async () => container.querySelector('[aria-label="Use question 2 as reference"]').click());
+  assert.equal(container.querySelector(`#relative-question-${calculatorId}`).value, '1.5');
+  assert.equal(container.querySelector(`#relative-question-${modelId}`).value, '1');
+  assert.equal(container.querySelector('output[aria-label="Question 1 percentage"]').textContent, '60%');
+  await changeInput(container.querySelector(`#relative-question-${calculatorId}`), '0');
+  assert.equal(container.querySelector('[aria-label="Use question 1 as reference"]').disabled, true);
+  await changeInput(container.querySelector(`#relative-question-${calculatorId}`), '');
+  assert.equal(container.querySelector('[aria-label="Use question 1 as reference"]').disabled, true);
+  await act(async () => editorButton('Reset weights').click());
+  assert.equal(container.querySelector(`#relative-question-${calculatorId}`).value, '60.00');
+  await act(async () => editorButton('Equal weights').click());
+  assert.equal(container.querySelector(`#relative-question-${calculatorId}`).value, '1');
+  assert.equal(container.querySelector('output[aria-label="Question 1 percentage"]').textContent, '50%');
+  await act(async () => container.querySelector('[role="switch"][aria-label="Relative question weights"]').click());
+  assert.equal(container.querySelector(`#weight-${calculatorId}`).value, '50');
+});
+
+test('relative mode rejects totals above and below 100 without changing entered percentages', async () => {
+  role = 'CLINICIAN'; auth = authenticated(); mockRelativeModelEditor();
+  await mount(modelEditPath());
+  await waitFor(() => !!container.querySelector(`#weight-${calculatorId}`));
+  const toggle = container.querySelector('[role="switch"][aria-label="Relative question weights"]');
+  for (const value of ['63.33', '50']) {
+    await changeInput(container.querySelector(`#weight-${calculatorId}`), value);
+    await act(async () => toggle.click());
+    assert.equal(toggle.getAttribute('aria-checked'), 'false');
+    assert.equal(container.querySelector(`#weight-${calculatorId}`).value, value);
+    assert.equal(container.querySelector(`#weight-${modelId}`).value, '40.00');
+    assert.match(container.textContent, /Weights must total 100% before enabling relative weight/);
+    const notice = container.querySelector('#model-editor-notice');
+    assert.match(notice.textContent, /Question weights: Weights must total 100%/);
+    assert.equal(notice.previousElementSibling.querySelector('[role="tablist"]') !== null, true);
+    assert.equal(container.querySelector('[role="tabpanel"] [role="alert"]'), null);
+  }
+  await changeInput(container.querySelector(`#weight-${calculatorId}`), '60');
+  await act(async () => toggle.click());
+  assert.equal(toggle.getAttribute('aria-checked'), 'true');
+  assert.equal(container.querySelector('output[aria-label="Question 1 percentage"]').textContent, '60%');
+  assert.doesNotMatch(container.textContent, /Weights must total 100% before enabling relative weight/);
+});
+
+test('option groups have independent references and submit API relative weights', async () => {
+  role = 'CLINICIAN'; auth = authenticated(); mockRelativeModelEditor();
+  await mount(modelEditPath());
+  await waitFor(() => !!container.querySelector(`#option-percent-${calculatorId}`));
+  assert.equal(container.querySelector(`#option-percent-${calculatorId}`).value, '25');
+  assert.equal(container.querySelector(`#option-percent-${modelId}`).value, '75');
+  await act(async () => container.querySelector(`[aria-label="Relative option weights for question 2"]`).click());
+  await selectOption(`reference-option-${modelId}`, 'Option 2: Fever');
+  assert.equal(container.querySelector(`#relative-option-${modelId}`).value, '1');
+  assert.equal(container.querySelector(`#relative-option-${calculatorId}`).value, '0.333333');
+  assert.equal(container.querySelector('output[aria-label="Option percentage: Fever"]').textContent, '75%');
+  assert.equal(container.querySelector(`#weight-${modelId}`).value, '40.00');
+  await act(async () => editorButton('Save as draft').click());
+  await waitFor(() => !router.state.location.pathname.endsWith('/edit'));
+  const body = JSON.parse(managementRequests.find(config => config.method === 'put').data);
+  assert.deepEqual(body.questionRules.map(rule => rule.weight), ['60.00', '40.00']);
+  assert.deepEqual(body.questionRules[1].optionRules.map(rule => rule.weight), ['0.333333', '1']);
+  assert.equal(managementRequests.some(config => config.url.endsWith('/confirm')), false);
+});
+
+test('percentage mode validates before Confirm and saves scoring before confirming', async () => {
+  role = 'CLINICIAN'; auth = authenticated(); mockRelativeModelEditor();
+  await mount(modelEditPath());
+  await waitFor(() => !!container.querySelector(`#weight-${calculatorId}`));
+  await changeInput(container.querySelector(`#weight-${calculatorId}`), '110');
+  assert.equal(container.querySelector(`#weight-${calculatorId}`).getAttribute('aria-invalid'), 'true');
+  await act(async () => editorButton('Confirm').click());
+  assert.equal(managementRequests.some(config => config.method !== 'get'), false);
+  await changeInput(container.querySelector(`#weight-${calculatorId}`), '60');
+  await act(async () => editorButton('Confirm').click());
+  await waitFor(() => !router.state.location.pathname.endsWith('/edit'));
+  const writes = managementRequests.filter(config => config.method !== 'get');
+  assert.ok(writes[0].url.endsWith('/scoring'));
+  assert.ok(writes[1].url.endsWith('/confirm'));
+  await waitFor(() => container.textContent.includes('Ready'));
+});
+
+test('successful saves update Reset baseline even when Confirm fails', async () => {
+  role = 'CLINICIAN'; auth = authenticated(); mockRelativeModelEditor({ failConfirm: true });
+  await mount(modelEditPath());
+  await waitFor(() => !!container.querySelector(`#weight-${calculatorId}`));
+  await changeInput(container.querySelector(`#weight-${calculatorId}`), '70');
+  await changeInput(container.querySelector(`#weight-${modelId}`), '30');
+  await act(async () => editorButton('Confirm').click());
+  await waitFor(() => container.textContent.includes('Confirmation could not be completed.'));
+  assert.equal(router.state.location.pathname, modelEditPath());
+  await changeInput(container.querySelector(`#weight-${calculatorId}`), '50');
+  await act(async () => editorButton('Reset weights').click());
+  assert.equal(container.querySelector(`#weight-${calculatorId}`).value, '70');
+  assert.equal(container.querySelector(`#weight-${modelId}`).value, '30');
+});
+
+test('failed save keeps edited values; Cancel discards through the shared dialog', async () => {
+  role = 'CLINICIAN'; auth = authenticated(); mockRelativeModelEditor({ failSave: true });
+  await mount(modelEditPath());
+  await waitFor(() => !!container.querySelector(`#weight-${calculatorId}`));
+  await changeInput(container.querySelector(`#weight-${calculatorId}`), '55');
+  await act(async () => editorButton('Save as draft').click());
+  await waitFor(() => container.textContent.includes('Scoring could not be saved.'));
+  assert.equal(container.querySelector(`#weight-${calculatorId}`).value, '55');
+  await act(async () => editorButton('Cancel').click());
+  await waitFor(() => !!document.querySelector('[role="dialog"]'));
+  await act(async () => [...document.querySelectorAll('[role="dialog"] button')].find(el => el.textContent === 'Discard changes').click());
+  await waitFor(() => !router.state.location.pathname.endsWith('/edit'));
+});
+
+test('model editor fixes the first threshold at zero and blocks Ready editing', async () => {
+  role = 'CLINICIAN'; auth = authenticated(); mockRelativeModelEditor();
+  await mount(modelEditPath());
+  await waitFor(() => !!container.querySelector('[role="tab"]'));
+  await clickTab('Decisions');
+  assert.ok(container.querySelector(`#min-score-${versionId}`));
+  assert.equal(container.querySelector(`input#min-score-${versionId}`), null);
+  assert.equal(container.querySelector(`#min-score-${versionId}`).textContent, '0');
+  assert.ok(editorButton('Reset thresholds'));
+  assert.equal(container.querySelectorAll('th').length, 3);
+  mockRelativeModelEditor({ initial: modelFixture() });
+  client.clear();
+  await navigate(modelEditPath().replace(modelId, calculatorId));
+  await waitFor(() => pageText() === 'Model v1 is Ready');
+  assert.equal(container.querySelector('form'), null);
+});
+
+function mockThresholdEditor(thresholds, { failConfirm = false } = {}) {
+  const decisions = thresholds.map((_, index) => ({ id: `96122e75-2bc8-4377-a782-df7600a110${String(index).padStart(2, '0')}`, label: `Decision ${index + 1}`, position: index + 1 }));
+  let model = { ...modelFixture(), status: 'DRAFT', decisionRules: thresholds.flatMap((value, index) => value === '' ? [] : [{ decisionOptionId: decisions[index].id, minScore: value }]) };
+  managementTransport = async config => {
+    if (config.url.endsWith('/scoring')) {
+      model = { ...model, ...JSON.parse(config.data) };
+      return response(config, 200, model);
+    }
+    if (config.url.endsWith('/confirm')) {
+      if (failConfirm) return response(config, 409, { message: 'Confirmation could not be completed.' });
+      model = { ...model, status: 'READY' };
+      return response(config, 200, model);
+    }
+    return response(config, 200, config.url.includes('/models/') ? model : config.url.includes('/versions/') ? { ...editorFixture(), status: 'READY', decisionOptions: [...decisions].reverse(), modelVersions: [model] } : detailFixture());
+  };
+  return decisions;
+}
+async function openThresholdEditor(thresholds, options) {
+  role = 'CLINICIAN'; auth = authenticated();
+  const decisions = mockThresholdEditor(thresholds, options);
+  await mount(modelEditPath());
+  await waitFor(() => !!container.querySelector('[role="tab"]'));
+  await clickTab('Decisions');
+  return decisions;
+}
+function thresholdInput(id) { return container.querySelector(`#min-score-${id}`); }
+function thresholdThumb(id) { return container.querySelector(`[data-threshold-id="${id}"] input`); }
+async function thresholdKey(id, key) {
+  await act(async () => {
+    const input = thresholdThumb(id);
+    input.focus();
+    input.dispatchEvent(new window.KeyboardEvent('keydown', { key, bubbles: true }));
+    input.dispatchEvent(new window.KeyboardEvent('keyup', { key, bubbles: true }));
+  });
+}
+
+test('decision inputs update exact ranges, preserve invalid raw values and the valid slider, and reset', async () => {
+  const decisions = await openThresholdEditor(['0', '35', '70']);
+  const last = decisions[2].id;
+  assert.deepEqual([...container.querySelectorAll('tbody tr td:first-child')].map(el => el.textContent), ['Decision 1', 'Decision 2', 'Decision 3']);
+  assert.match(container.textContent, /\[0, 35\)/);
+  await changeInput(thresholdInput(last), '110');
+  assert.equal(thresholdInput(last).value, '110');
+  assert.equal(thresholdInput(last).getAttribute('aria-invalid'), 'true');
+  assert.equal(thresholdThumb(last).value, '70');
+  assert.match(container.textContent, /\[70, 100\]/);
+  await changeInput(thresholdInput(last), '34.9999');
+  assert.match(container.textContent, /Must be at least 35/);
+  assert.equal(thresholdThumb(last).value, '70');
+  await changeInput(thresholdInput(last), '35');
+  assert.match(container.textContent, /Empty range/);
+  assert.equal(thresholdThumb(last).value, '35');
+  await act(async () => editorButton('Reset thresholds').click());
+  assert.equal(thresholdInput(last).value, '70');
+  assert.equal(thresholdThumb(last).value, '70');
+});
+
+test('four tied decisions expose only movable edges; choosing a marker focuses and moves that ID', async () => {
+  const decisions = await openThresholdEditor(['0', '35', '35', '35', '35', '100']);
+  const marker = [...container.querySelectorAll('button')].find(el => el.textContent === '35 · 4 decisions');
+  await act(async () => marker.click());
+  await waitFor(() => !!document.querySelector('[role="dialog"]'));
+  const choices = [...document.querySelectorAll('[role="dialog"] li button')];
+  assert.deepEqual(choices.map(button => button.disabled), [false, true, true, false]);
+  assert.match(choices[0].textContent, /Drag left/);
+  assert.match(choices[3].textContent, /Drag right/);
+  await act(async () => choices[3].click());
+  await waitFor(() => document.activeElement === thresholdThumb(decisions[4].id));
+  await thresholdKey(decisions[4].id, 'ArrowRight');
+  assert.equal(thresholdInput(decisions[4].id).value, '35.0001');
+  assert.equal(thresholdInput(decisions[3].id).value, '35');
+  await thresholdKey(decisions[4].id, 'ArrowLeft');
+  assert.equal(thresholdInput(decisions[4].id).value, '35');
+  await thresholdKey(decisions[4].id, 'ArrowRight');
+  assert.equal(thresholdInput(decisions[4].id).value, '35.0001');
+  await changeInput(thresholdInput(decisions[1].id), '34.9999');
+  assert.equal(thresholdThumb(decisions[1].id).value, '34.9999');
+  assert.equal(thresholdInput(decisions[2].id).value, '35');
+  assert.match(container.textContent, /35 · 2 decisions/);
+});
+
+for (const thresholds of [['0', '0', '0', '0'], ['0', '100', '100', '100']]) {
+  test(`endpoint group ${thresholds.join(',')} only enables the movable edge`, async () => {
+    const decisions = await openThresholdEditor(thresholds);
+    const label = thresholds[1] === '0' ? '0 · 4 decisions' : '100 · 3 decisions';
+    await act(async () => [...container.querySelectorAll('button')].find(el => el.textContent === label).click());
+    await waitFor(() => !!document.querySelector('[role="dialog"]'));
+    const choices = [...document.querySelectorAll('[role="dialog"] li button')];
+    const movable = thresholds[1] === '0' ? 3 : 0;
+    assert.deepEqual(choices.map((el, i) => el.disabled), choices.map((_, i) => i !== movable));
+    await act(async () => choices[movable].click());
+    const id = decisions[thresholds[1] === '0' ? 3 : 1].id;
+    await waitFor(() => document.activeElement === thresholdThumb(id));
+    await thresholdKey(id, thresholds[1] === '0' ? 'ArrowRight' : 'ArrowLeft');
+    assert.equal(thresholdInput(id).value, thresholds[1] === '0' ? '0.0001' : '99.9999');
+    assert.equal(thresholdInput(decisions[0].id).textContent, '0');
+  });
+}
+
+test('new drafts reset to zero plus unset thresholds, and Confirm accepts tied thresholds in position order', async () => {
+  const decisions = await openThresholdEditor(['', '', '']);
+  assert.equal(thresholdInput(decisions[0].id).textContent, '0');
+  await changeInput(thresholdInput(decisions[1].id), '35');
+  await act(async () => editorButton('Reset thresholds').click());
+  assert.equal(thresholdInput(decisions[1].id).value, '');
+  await changeInput(thresholdInput(decisions[1].id), '0');
+  await changeInput(thresholdInput(decisions[2].id), '0');
+  await act(async () => editorButton('Confirm').click());
+  await waitFor(() => !router.state.location.pathname.endsWith('/edit'));
+  const payload = JSON.parse(managementRequests.find(config => config.url.endsWith('/scoring')).data);
+  assert.deepEqual(payload.decisionRules, decisions.map(decision => ({ decisionOptionId: decision.id, minScore: '0' })));
+});
+
+test('Reset thresholds uses the last successful save when Confirm fails', async () => {
+  const decisions = await openThresholdEditor(['0', '35', '70'], { failConfirm: true });
+  await changeInput(thresholdInput(decisions[2].id), '80');
+  await act(async () => editorButton('Confirm').click());
+  await waitFor(() => container.textContent.includes('Confirmation could not be completed.'));
+  await changeInput(thresholdInput(decisions[2].id), '90');
+  await act(async () => editorButton('Reset thresholds').click());
+  assert.equal(thresholdInput(decisions[2].id).value, '80');
+});
+
+
+test('Equal thresholds evenly divides the score range and Reset restores the baseline', async () => {
+  const decisions = await openThresholdEditor(['0', '35', '70']);
+  await act(async () => editorButton('Equal thresholds').click());
+  assert.equal(thresholdInput(decisions[0].id).textContent, '0');
+  assert.equal(thresholdInput(decisions[1].id).value, '33.3333');
+  assert.equal(thresholdInput(decisions[2].id).value, '66.6667');
+  assert.equal(thresholdThumb(decisions[1].id).value, '33.3333');
+  await act(async () => editorButton('Reset thresholds').click());
+  assert.equal(thresholdInput(decisions[1].id).value, '35');
+  assert.equal(thresholdInput(decisions[2].id).value, '70');
+});
+
+function mockQuestionnaireModels({ failOnce = false, draftQuestionnaire = false } = {}) {
+  const freshId = 'a6122e75-2bc8-4377-a782-df7600a11013';
+  const models = [modelFixture(), { ...modelFixture(), id: calculatorId, version: 2, status: 'DRAFT' }, { ...modelFixture(), id: versionId, version: 3, source: 'TRAINING' }];
+  let created;
+  managementTransport = async config => {
+    if (config.method === 'post' && config.url.endsWith('/models')) {
+      if (failOnce) { failOnce = false; return response(config, 409, { message: 'Please retry creating the model.' }); }
+      const body = JSON.parse(config.data);
+      const source = models.find(model => model.id === body.sourceModelVersionId);
+      created = { ...modelFixture(), id: freshId, version: 4, status: 'DRAFT', parentModelId: source?.id ?? null, questionRules: source?.questionRules ?? [], decisionRules: source?.decisionRules ?? [] };
+      models.push(created);
+      return response(config, 201, created);
+    }
+    if (config.url.includes('/models/')) return response(config, 200, created ?? models.find(model => config.url.endsWith(model.id)));
+    return response(config, 200, config.url.includes('/versions/') ? { ...editorFixture(), status: draftQuestionnaire ? 'DRAFT' : 'READY', modelVersions: models } : detailFixture());
+  };
+  return freshId;
+}
+async function openModelTable(options) {
+  role = 'CLINICIAN'; auth = authenticated();
+  const id = mockQuestionnaireModels(options);
+  await mount(`/calculators-management/${calculatorId}/versions/${versionId}`);
+  await waitFor(() => !!container.querySelector('[role="tab"]'));
+  await clickTab('Models');
+  return id;
+}
+async function openModelActions(version) {
+  await act(async () => container.querySelector(`[aria-label="Actions for model v${version}"]`).click());
+  await waitFor(() => !!document.querySelector('[role="menuitem"]'));
+  return [...document.querySelectorAll('[role="menuitem"]')];
+}
+
+test('New model creates an empty draft exactly once and navigates to its scoring editor', async () => {
+  const freshId = await openModelTable();
+  const button = editorButton('New model');
+  await act(async () => { button.click(); button.click(); });
+  await waitFor(() => router.state.location.pathname.endsWith(`/models/${freshId}/edit`));
+  await waitFor(() => !!container.querySelector(`#weight-${calculatorId}`));
+  const requests = managementRequests.filter(config => config.method === 'post');
+  assert.equal(requests.length, 1);
+  assert.deepEqual(JSON.parse(requests[0].data), {});
+  assert.equal(container.querySelector(`#weight-${calculatorId}`).value, '');
+});
+
+for (const version of [1, 3]) {
+  test(`Ready model v${version} has a placeholder Train and duplicates into an editable draft`, async () => {
+    const freshId = await openModelTable();
+    let items = await openModelActions(version);
+    assert.deepEqual(items.map(item => item.textContent), ['Train', 'Duplicate model']);
+    assert.equal(document.querySelectorAll('[role="menuitem"] svg').length, 0);
+    await act(async () => items[0].click());
+    assert.equal(managementRequests.some(config => config.method === 'post'), false);
+    items = await openModelActions(version);
+    await act(async () => items[1].click());
+    await waitFor(() => router.state.location.pathname.endsWith(`/models/${freshId}/edit`));
+    await waitFor(() => !!container.querySelector(`#weight-${calculatorId}`));
+    assert.deepEqual(JSON.parse(managementRequests.find(config => config.method === 'post').data), { sourceModelVersionId: version === 1 ? modelId : versionId });
+    assert.equal(container.querySelector(`#weight-${calculatorId}`).value, '60.00');
+  });
+}
+
+test('Draft models expose Edit only in their action menu', async () => {
+  await openModelTable();
+  assert.equal(container.querySelector('[aria-label="Edit model v2"]'), null);
+  assert.equal(container.querySelector('[aria-label="Edit model v1"]'), null);
+  const items = await openModelActions(2);
+  assert.deepEqual(items.map(item => item.textContent), ['Edit']);
+  await act(async () => items[0].click());
+  await waitFor(() => router.state.location.pathname === modelEditPath().replace(modelId, calculatorId));
+  assert.equal(managementRequests.some(config => config.method === 'post'), false);
+});
+
+test('model creation failures keep the table usable for retry; draft questionnaires cannot create models', async () => {
+  const freshId = await openModelTable({ failOnce: true });
+  await act(async () => editorButton('New model').click());
+  await waitFor(() => document.body.textContent.includes('Model could not be created.'));
+  assert.ok(router.state.location.pathname.endsWith(`/versions/${versionId}`));
+  await waitFor(() => !editorButton('New model').disabled);
+  await act(async () => editorButton('New model').click());
+  await waitFor(() => router.state.location.pathname.endsWith(`/models/${freshId}/edit`));
+  mockQuestionnaireModels({ draftQuestionnaire: true }); client.clear();
+  await navigate(`/calculators-management/${calculatorId}/versions/${versionId}`);
+  await waitFor(() => !!container.querySelector('[role="tab"]'));
+  await clickTab('Models');
+  assert.equal(editorButton('New model').disabled, true);
 });

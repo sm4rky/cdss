@@ -435,10 +435,8 @@ export class CalculatorManagementService {
       const source = sourceId
         ? await this.model(tx, c, v, sourceId)
         : undefined;
-      if (source && (source.status !== 'READY' || source.source !== 'MANUAL'))
-        throw new ConflictException(
-          'sourceModelVersionId must be MANUAL READY.',
-        );
+      if (source && source.status !== 'READY')
+        throw new ConflictException('sourceModelVersionId must be READY.');
       const max = await tx.modelVersion.aggregate({
         where: { calculatorVersionId: v },
         _max: { version: true },
@@ -639,10 +637,10 @@ export class CalculatorManagementService {
       if (!rule) invalid(`decisionOptions[${i}]`, 'missing decision rule');
       if (i === 0 && !rule.minScore.eq(0))
         invalid(`decisionOptions[${i}].minScore`, 'first threshold must be 0');
-      if (!rule.minScore.gt(previous))
+      if (rule.minScore.lt(previous))
         invalid(
           `decisionOptions[${i}].minScore`,
-          'thresholds must strictly increase by decision position',
+          'thresholds must not decrease by decision position',
         );
       previous = rule.minScore;
     }

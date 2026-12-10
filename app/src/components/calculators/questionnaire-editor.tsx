@@ -145,7 +145,6 @@ export function QuestionnaireEditor({
     }
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length || !parsed.success) {
-      setFailure('Review the highlighted fields before continuing.');
       requestAnimationFrame(() =>
         document.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(),
       );
