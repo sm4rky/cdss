@@ -1,3 +1,4 @@
+import { AssessmentsModule } from '@/assessments/assessments.module';
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { PrismaModule } from '@/prisma/prisma.module';
@@ -12,6 +13,7 @@ import { CalculatorsModule } from '@/calculators/calculators.module';
     PrismaModule,
     AuthModule,
     CalculatorsModule,
+    AssessmentsModule,
   ],
 })
 export class AppModule {}

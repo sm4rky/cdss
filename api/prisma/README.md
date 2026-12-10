@@ -89,7 +89,7 @@ reads alone do not prevent concurrent changes.
   version.
 - On READY, require exact Decimal sum of question weights = 100, complete and
   type-compatible scoring rules, valid denominators, and decision thresholds in
-  strictly increasing order of decision position, with coverage starting at 0.
+  nondecreasing threshold order by decision position, with coverage starting at 0.
   Validate ordering/positions and any allowed answer combinations in the
   service. DRAFT must remain saveable with incomplete weights.
 - Preserve READY versions used by assessments, public pointers or training.
@@ -116,7 +116,7 @@ Scoring behavior for the later implementation: SINGLE_OPTION divides selected
 option weight by the largest option weight; SUM_SELECTED divides the selected
 sum by the maximum sum of a valid combination. YES_NO and ANY_SELECTED
 contribute either zero or the full question weight. Decision `min_score` is
-inclusive.
+inclusive. Equal thresholds are allowed; the highest eligible decision position wins.
 
 ## Initial verification
 

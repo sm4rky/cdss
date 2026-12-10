@@ -1,0 +1,15 @@
+import { Module } from '@nestjs/common';
+import { AuthModule } from '@/auth/auth.module';
+import { PrismaModule } from '@/prisma/prisma.module';
+import { AssessmentsService } from '@/assessments/assessments.service';
+import {
+  AssessmentExecutionController,
+  AssessmentsController,
+} from '@/assessments/assessments.controller';
+import { OptionalAccessTokenGuard } from '@/assessments/optional-access-token.guard';
+@Module({
+  imports: [AuthModule, PrismaModule],
+  controllers: [AssessmentExecutionController, AssessmentsController],
+  providers: [AssessmentsService, OptionalAccessTokenGuard],
+})
+export class AssessmentsModule {}

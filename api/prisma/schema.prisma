@@ -262,6 +262,8 @@ model Assessment {
   trainingSamples  TrainingSample[]
 
   @@index([modelVersionId, createdAt])
+  @@index([createdAt, id])
+  @@index([score, id])
   @@index([userId])
   @@index([decisionOptionId])
   @@map("assessments")
