@@ -10,7 +10,7 @@ export function FocusedLayout() {
       className="flex min-h-svh flex-col bg-background text-foreground"
       data-layout="focused"
     >
-      <header className="flex h-16 shrink-0 items-center justify-between border-b px-6">
+      <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center justify-between border-b bg-background px-6">
         <span className="text-lg font-semibold tracking-tight">CDSS</span>
         <Button
           nativeButton={false}

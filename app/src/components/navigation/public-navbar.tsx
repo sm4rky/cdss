@@ -32,7 +32,7 @@ export function PublicNavbar({
   }
 
   return (
-    <header className="flex min-h-16 shrink-0 flex-wrap items-center justify-between gap-x-4 border-b px-6">
+    <header className="sticky top-0 z-20 flex min-h-16 shrink-0 flex-wrap items-center justify-between gap-x-4 border-b bg-background px-6">
       <Link
         to="/calculators"
         className="rounded-sm text-lg font-semibold tracking-tight focus-visible:outline-2 focus-visible:outline-ring"
