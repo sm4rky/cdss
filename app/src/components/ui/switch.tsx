@@ -1,16 +1,23 @@
 import { Switch as SwitchPrimitive } from '@base-ui/react/switch';
 import { cn } from 'cn';
+import { SpringSwitchThumb } from '@/components/ui/spring-switch-thumb';
 
 export function Switch({ className, ...props }: SwitchPrimitive.Root.Props) {
   return (
     <SwitchPrimitive.Root
+      data-slot="switch"
       className={cn(
-        'relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border border-input bg-muted transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring data-checked:border-primary data-checked:bg-primary data-disabled:cursor-not-allowed data-disabled:opacity-50 motion-reduce:transition-none',
+        'relative inline-flex h-8 w-[52px] shrink-0 cursor-pointer items-center rounded-full border-0 bg-input p-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring data-checked:bg-primary data-disabled:cursor-not-allowed data-disabled:opacity-50',
         className,
       )}
       {...props}
     >
-      <SwitchPrimitive.Thumb className="ml-0.5 block size-5 rounded-full bg-background shadow-sm transition-transform data-checked:translate-x-5 motion-reduce:transition-none" />
+      <SwitchPrimitive.Thumb
+        data-slot="switch-thumb"
+        aria-hidden="true"
+        className="pointer-events-none absolute top-[3px] left-[3px] block size-[26px] rounded-full bg-white"
+        render={(thumbProps, state) => <SpringSwitchThumb {...thumbProps} checked={state.checked} />}
+      />
     </SwitchPrimitive.Root>
   );
 }
