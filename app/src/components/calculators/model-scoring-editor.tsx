@@ -187,7 +187,7 @@ export function ModelScoringEditor({
                 <TabsTrigger
                   key={label}
                   value={label.toLowerCase()}
-                  className="h-12 flex-none rounded-none px-3 after:bg-primary group-data-horizontal/tabs:after:bottom-0"
+                  className="h-12 flex-none rounded-none px-3"
                 >
                   {label}
                 </TabsTrigger>

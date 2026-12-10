@@ -119,7 +119,7 @@ export function QuestionnaireVersionPage() {
                 <TabsTrigger
                   key={tab}
                   value={tab.toLowerCase()}
-                  className="h-12 flex-none rounded-none px-3 after:bg-primary group-data-horizontal/tabs:after:bottom-0"
+                  className="h-12 flex-none rounded-none px-3"
                 >
                   {tab}
                 </TabsTrigger>

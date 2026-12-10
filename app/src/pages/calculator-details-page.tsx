@@ -66,13 +66,13 @@ export function CalculatorDetailsPage() {
             >
               <TabsTrigger
                 value="overview"
-                className="h-12 flex-none rounded-none px-3 after:bg-primary group-data-horizontal/tabs:after:bottom-0"
+                className="h-12 flex-none rounded-none px-3"
               >
                 Overview
               </TabsTrigger>
               <TabsTrigger
                 value="questionnaire"
-                className="h-12 flex-none rounded-none px-3 after:bg-primary group-data-horizontal/tabs:after:bottom-0"
+                className="h-12 flex-none rounded-none px-3"
               >
                 Questionnaire
               </TabsTrigger>
