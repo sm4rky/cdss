@@ -131,7 +131,7 @@ export function QuestionnaireModels({
                 </Link>
               </TableCell>
               <TableCell>
-                <Badge variant="secondary">
+                <Badge variant={model.status === 'READY' ? 'success' : 'secondary'}>
                   {model.status === 'READY' ? 'Ready' : 'Draft'}
                 </Badge>
               </TableCell>

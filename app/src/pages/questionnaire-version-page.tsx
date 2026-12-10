@@ -177,7 +177,7 @@ export function QuestionnaireVersionPage() {
                 <div className="space-y-2">
                   <dt className="text-muted-foreground">Status</dt>
                   <dd>
-                    <Badge variant="secondary">
+                    <Badge variant={questionnaire.status === 'READY' ? 'success' : 'secondary'}>
                       {questionnaire.status === 'READY' ? 'Ready' : 'Draft'}
                     </Badge>
                   </dd>

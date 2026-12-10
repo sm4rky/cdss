@@ -90,7 +90,7 @@ export function QuestionnaireTable({
                 </Link>
               </TableCell>
               <TableCell>
-                <Badge variant="secondary">
+                <Badge variant={version.status === 'READY' ? 'success' : 'secondary'}>
                   {version.status === 'READY' ? 'Ready' : 'Draft'}
                 </Badge>
               </TableCell>
