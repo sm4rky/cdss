@@ -1,3 +1,4 @@
+import { AssessmentSummaryFields } from '@/components/assessments/assessment-summary-fields';
 import { QuestionnaireModels } from '@/components/calculators/questionnaire-models';
 import { AssessmentStatistics } from '@/components/assessments/assessment-statistics';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -215,6 +216,7 @@ export function QuestionnaireVersionPage() {
                     </dd>
                   </div>
                 )}
+                <AssessmentSummaryFields summary={questionnaire.assessmentSummary} />
                 {(
                   [
                     ['Created', questionnaire.createdAt],

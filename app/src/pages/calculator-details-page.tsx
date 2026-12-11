@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { useCalculator } from '@/hooks/use-calculator-management';
 import { getCalculatorApiError } from '@/lib/calculator-api-error';
 import { CalculatorBreadcrumbs } from '@/components/calculators/calculator-breadcrumbs';
-import { CalculatorNameForm } from '@/components/calculators/calculator-name-form';
+import { CalculatorOverview } from '@/components/calculators/calculator-overview';
 import { CalculatorPublicationForm } from '@/components/calculators/calculator-publication-form';
 import { QuestionnaireTable } from '@/components/calculators/questionnaire-table';
 import { AssessmentStatistics } from '@/components/assessments/assessment-statistics';
@@ -90,7 +90,7 @@ export function CalculatorDetailsPage() {
             </TabsList>
           </div>
           <TabsContent value="overview" keepMounted className="space-y-4">
-            <CalculatorNameForm calculator={calculator} />
+            <CalculatorOverview calculator={calculator} />
             <CalculatorPublicationForm calculator={calculator} />
           </TabsContent>
           <TabsContent value="questionnaire" keepMounted>

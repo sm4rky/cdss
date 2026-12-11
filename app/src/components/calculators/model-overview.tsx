@@ -1,8 +1,9 @@
+import { AssessmentSummaryFields } from '@/components/assessments/assessment-summary-fields';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { CircleCheck } from 'lucide-react';
 import type {
-  Model,
+  ModelDetails,
   Questionnaire,
 } from '@/schemas/calculator-management.schema';
 import { Badge } from '@/components/ui/badge';
@@ -26,7 +27,7 @@ export function ModelOverview({
 }: {
   calculatorId: string;
   questionnaire: Questionnaire;
-  model: Model;
+  model: ModelDetails;
   published: boolean;
   actions: ReactNode;
 }) {
@@ -93,6 +94,7 @@ export function ModelOverview({
             </dd>
           </div>
         )}
+        <AssessmentSummaryFields summary={model.assessmentSummary} />
         {(
           [
             ['Created', model.createdAt],

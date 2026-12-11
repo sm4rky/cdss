@@ -936,7 +936,7 @@ test('calculator details use breadcrumbs, lazy model loading and an empty questi
   assert.ok(container.querySelector('a.md\\:hidden'));
   assert.equal(managementRequests.length, 1, 'models are not fetched before selecting a questionnaire');
   assert.equal(container.querySelector('#publication-model').disabled, true);
-  assert.equal([...container.querySelectorAll('button')].find(el => el.textContent === 'Confirm').disabled, true);
+  assert.equal([...container.querySelectorAll('dt')].some(el=>el.textContent==='Publication'), false);
   await clickTab('Questionnaire');
   assert.match(container.querySelector('[role="tabpanel"]:not([hidden])').textContent, /No questionnaires yet/);
   assert.deepEqual([...container.querySelectorAll('table:not(.sr-only) th')].map(el => el.textContent), ['Version', 'Status', 'Publication', 'Model', 'Created', 'Updated', 'Actions']);
@@ -955,64 +955,19 @@ test('calculator name saves through the API, updates the title and preserves inv
     return response(config, 200, calculator);
   };
   await mount(`/calculators-management/${calculatorId}`);
-  await waitFor(() => !!container.querySelector('#calculator-detail-name'));
-  const input = container.querySelector('#calculator-detail-name');
+  await waitFor(() => [...container.querySelectorAll('button')].some(el=>el.textContent==='Edit'));
+  await act(async()=>[...container.querySelectorAll('button')].find(el=>el.textContent==='Edit').click());
+  await waitFor(() => !!document.querySelector('#calculator-detail-name'));
+  const input = document.querySelector('#calculator-detail-name');
   await changeInput(input, 'Updated score');
   await act(async () => input.closest('form').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })));
-  await waitFor(() => container.textContent.includes('This name is unavailable.'));
+  await waitFor(() => document.body.textContent.includes('This name is unavailable.'));
   assert.equal(input.value, 'Updated score');
   fail = false;
   await act(async () => input.closest('form').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })));
   await waitFor(() => pageText() === 'Updated score');
   await waitFor(() => document.body.textContent.includes('Calculator name saved.'));
   assert.equal(container.querySelector('[aria-current="page"][data-slot="breadcrumb-page"]').textContent, 'Calculator: Updated score');
-});
-
-test('publication loads models for the selected questionnaire, blocks drafts and clears stale selection', async () => {
-  role = 'CLINICIAN'; auth = authenticated();
-  const secondVersion = '96122e75-2bc8-4377-a782-df7600a11013';
-  let calculator = { ...detailFixture(), versions: [versionFixture(), { ...versionFixture(), id: secondVersion, version: 2 }] };
-  managementTransport = async config => {
-    if (config.url.endsWith('/publication')) {
-      const body = JSON.parse(config.data);
-      calculator = { ...calculator, publicModelVersionId: body.modelVersionId, publication: body.modelVersionId ? { calculatorVersionId: versionId, version: 1, modelVersionId: modelId, modelVersion: 1 } : null };
-      return response(config, 200, calculator);
-    }
-    if (config.url.includes('/versions/')) {
-      const selected = config.url.endsWith(secondVersion) ? secondVersion : versionId;
-      return response(config, 200, { ...versionFixture(), id: selected, questions: [], decisionOptions: [], modelVersions: selected === versionId ? [
-        { id: modelId, calculatorVersionId: versionId, version: 1, status: 'READY', source: 'MANUAL', parentModelId: null, trainingRunId: null, ...audit },
-        { id: secondVersion, calculatorVersionId: versionId, version: 2, status: 'DRAFT', source: 'MANUAL', parentModelId: null, trainingRunId: null, ...audit },
-      ] : [] });
-    }
-    return response(config, 200, calculator);
-  };
-  await mount(`/calculators-management/${calculatorId}`);
-  await waitFor(() => !!container.querySelector('#publication-questionnaire'));
-  await selectOption('publication-questionnaire', 'v1 · Ready');
-  await waitFor(() => !container.querySelector('#publication-model').disabled);
-  await act(async () => container.querySelector('#publication-model').click());
-  await waitFor(() => !!document.querySelector('[role="option"][aria-disabled="true"]'));
-  assert.equal([...document.querySelectorAll('[role="option"]')].find(el => el.textContent === 'v2 · Draft').getAttribute('aria-disabled'), 'true');
-  await act(async () => [...document.querySelectorAll('[role="option"]')].filter(el => el.textContent === 'v1 · Ready').at(-1).click());
-  const confirm = () => [...container.querySelectorAll('button')].find(el => el.textContent === 'Confirm');
-  await waitFor(() => confirm().disabled === false);
-  await act(async () => confirm().click());
-  await waitFor(() => !!calculator.publication);
-  await waitFor(() => document.body.textContent.includes('Calculator published.'));
-  assert.deepEqual(JSON.parse(managementRequests.find(config => config.method === 'put').data), { modelVersionId: modelId });
-  await clickTab('Questionnaire');
-  assert.equal(container.querySelector('table:not(.sr-only) tbody tr td:nth-child(3)').textContent, 'Published');
-  assert.equal(container.querySelector('table:not(.sr-only) tbody tr td:nth-child(4) a').textContent, 'v1');
-  assert.equal(container.querySelector('table:not(.sr-only) tbody tr td:nth-child(4) a').getAttribute('href'), `/calculators-management/${calculatorId}/versions/${versionId}/models/${modelId}`);
-  await clickTab('Overview');
-  await selectOption('publication-questionnaire', 'v2 · Ready');
-  await waitFor(() => container.textContent.includes('No models available for this questionnaire.'));
-  assert.equal(confirm().disabled, true);
-  assert.equal(container.querySelector('#publication-model [data-slot="select-value"]').textContent, 'Select model');
-  await act(async () => [...container.querySelectorAll('button')].find(el => el.textContent === 'Unpublish').click());
-  await waitFor(() => calculator.publication === null);
-  assert.deepEqual(JSON.parse(managementRequests.filter(config => config.method === 'put').at(-1).data), { modelVersionId: null });
 });
 
 test('questionnaire publish dialog publishes a Ready model and updates the published model details', async () => {
@@ -1150,33 +1105,6 @@ test('details distinguish Forbidden and missing calculators and allow retry afte
   status = 404;
   await navigate(`/calculators-management/${versionId}`);
   await waitFor(() => pageText() === 'Calculator not found');
-});
-
-test('publication errors preserve selection and model errors can be retried', async () => {
-  role = 'CLINICIAN'; auth = authenticated();
-  let failModels = true;
-  const calculator = { ...detailFixture(), versions: [versionFixture()] };
-  managementTransport = async config => {
-    if (config.url.endsWith('/publication')) return response(config, 409, { field: 'modelVersionId', message: 'This model is no longer Ready.' });
-    if (config.url.includes('/versions/')) return failModels
-      ? response(config, 503, { message: 'Models are temporarily unavailable.' })
-      : response(config, 200, { ...versionFixture(), questions: [], decisionOptions: [], modelVersions: [{ id: modelId, calculatorVersionId: versionId, version: 1, status: 'READY', source: 'MANUAL', parentModelId: null, trainingRunId: null, ...audit }] });
-    return response(config, 200, calculator);
-  };
-  await mount(`/calculators-management/${calculatorId}`);
-  await waitFor(() => !!container.querySelector('#publication-questionnaire'));
-  await selectOption('publication-questionnaire', 'v1 · Ready');
-  await waitFor(() => container.textContent.includes('Models are temporarily unavailable.'));
-  assert.equal(container.querySelector('#publication-model').disabled, true);
-  failModels = false;
-  await act(async () => [...container.querySelectorAll('button')].find(el => el.textContent === 'Retry models').click());
-  await waitFor(() => !container.querySelector('#publication-model').disabled);
-  await selectOption('publication-model', 'v1 · Ready');
-  await waitFor(() => ![...container.querySelectorAll('button')].find(el => el.textContent === 'Confirm').disabled);
-  await act(async () => [...container.querySelectorAll('button')].find(el => el.textContent === 'Confirm').click());
-  await waitFor(() => container.textContent.includes('This model is no longer Ready.'));
-  assert.equal(container.querySelector('#publication-model').getAttribute('aria-invalid'), 'true');
-  assert.match(container.querySelector('#publication-model').textContent, /v1/);
 });
 
 test('theme menu persists Light/Dark/System and responds to operating-system changes', async () => {
@@ -2186,3 +2114,127 @@ test('feedback tab puts Your feedback first and displays all decision summary ro
  const panel=container.querySelector('[role="tabpanel"]:not([hidden])');assert.deepEqual([...panel.querySelectorAll('h2')].map(el=>el.textContent.trim().split(/\s{2,}/)[0]).map(text=>text.replace(/\s*91$/,'')),['Your feedback','Feedback summary']);assert.match(panel.textContent,/help improve future calculation models/);
  const summary=container.querySelector('[aria-labelledby="feedback-summary-heading"]');assert.equal(summary.querySelectorAll('tbody tr').length,13);assert.equal(summary.querySelector('button'),null);assert.equal(summary.querySelector('[role="combobox"]'),null);assert.equal(summary.querySelectorAll('tbody tr')[12].querySelector('td').textContent,'Decision 13');
 });
+
+for (const [scope, path, summary] of [
+  ['calculator', '/calculators-management/'+calculatorId, {totalSubmitted:1240,totalWithFeedback:312}],
+  ['questionnaire', '/calculators-management/'+calculatorId+'/versions/'+versionId, {totalSubmitted:27,totalWithFeedback:8}],
+  ['model', '/calculators-management/'+calculatorId+'/versions/'+versionId+'/models/'+modelId, {totalSubmitted:0,totalWithFeedback:0}],
+]) {
+  test(scope+' Overview shows its all-time assessment summary without fetching statistics', async () => {
+    role='CLINICIAN'; auth=authenticated();
+    managementTransport=async config=>response(config,200,
+      config.url.includes('/models/') ? {...modelFixture(),assessmentSummary:summary} :
+      config.url.includes('/versions/') ? {...editorFixture(),status:'READY',assessmentSummary:summary} :
+      {...detailFixture(),assessmentSummary:summary});
+    await mount(path);
+    await waitFor(()=>[...container.querySelectorAll('dt')].some(el=>el.textContent==='Total assessments'));
+    const labels=[...container.querySelectorAll('dt')];
+    const values=['Total assessments','With feedback'].map(label=>labels.find(el=>el.textContent===label).nextElementSibling.textContent);
+    assert.deepEqual(values,[summary.totalSubmitted,summary.totalWithFeedback].map(n=>new Intl.NumberFormat('en-US').format(n)));
+    assert.equal([...container.querySelectorAll('h2')].some(el=>el.textContent==='Assessments'),false);
+    assert.equal(managementRequests.some(r=>r.url.includes('/assessments')),false);
+  });
+}
+
+test('calculator Overview shows a Published badge only for published calculators', async()=>{
+ role='CLINICIAN';auth=authenticated();
+ managementTransport=async config=>response(config,200,{...detailFixture(),publicModelVersionId:modelId,publication:{calculatorVersionId:versionId,version:1,modelVersionId:modelId,modelVersion:1}});
+ await mount('/calculators-management/'+calculatorId);
+ await waitFor(()=>[...container.querySelectorAll('dt')].some(el=>el.textContent==='Publication'));
+ const field=[...container.querySelectorAll('dt')].find(el=>el.textContent==='Publication').nextElementSibling;
+ assert.equal(field.textContent,'Published');
+ assert.ok(field.querySelector('[data-slot="badge"]'));
+ assert.ok(container.querySelector('#publication-questionnaire'));
+});
+
+test('calculator rename dialog cancels without writing and resets when reopened',async()=>{
+ role='CLINICIAN';auth=authenticated();
+ await mount('/calculators-management/'+calculatorId);
+ const edit=()=>[...container.querySelectorAll('button')].find(el=>el.textContent==='Edit');
+ await waitFor(()=>!!edit());
+ await act(async()=>edit().click());
+ await waitFor(()=>!!document.querySelector('#calculator-detail-name'));
+ await changeInput(document.querySelector('#calculator-detail-name'),'Unsaved name');
+ await act(async()=>[...document.querySelectorAll('[role="dialog"] button')].find(el=>el.textContent==='Cancel').click());
+ await waitFor(()=>!document.querySelector('[role="dialog"]'));
+ assert.equal(managementRequests.some(r=>r.method==='patch'),false);
+ await act(async()=>edit().click());
+ await waitFor(()=>!!document.querySelector('#calculator-detail-name'));
+ assert.equal(document.querySelector('#calculator-detail-name').value,'Clinical score');
+});
+
+test('publication loads models for the selected questionnaire, blocks drafts and clears stale selection', async () => {
+  role = 'CLINICIAN'; auth = authenticated();
+  const secondVersion = '96122e75-2bc8-4377-a782-df7600a11013';
+  let calculator = { ...detailFixture(), versions: [versionFixture(), { ...versionFixture(), id: secondVersion, version: 2 }] };
+  managementTransport = async config => {
+    if (config.url.endsWith('/publication')) {
+      const body = JSON.parse(config.data);
+      calculator = { ...calculator, publicModelVersionId: body.modelVersionId, publication: body.modelVersionId ? { calculatorVersionId: versionId, version: 1, modelVersionId: modelId, modelVersion: 1 } : null };
+      return response(config, 200, calculator);
+    }
+    if (config.url.includes('/versions/')) {
+      const selected = config.url.endsWith(secondVersion) ? secondVersion : versionId;
+      return response(config, 200, { ...versionFixture(), id: selected, questions: [], decisionOptions: [], modelVersions: selected === versionId ? [
+        { id: modelId, calculatorVersionId: versionId, version: 1, status: 'READY', source: 'MANUAL', parentModelId: null, trainingRunId: null, ...audit },
+        { id: secondVersion, calculatorVersionId: versionId, version: 2, status: 'DRAFT', source: 'MANUAL', parentModelId: null, trainingRunId: null, ...audit },
+      ] : [] });
+    }
+    return response(config, 200, calculator);
+  };
+  await mount(`/calculators-management/${calculatorId}`);
+  await waitFor(() => !!container.querySelector('#publication-questionnaire'));
+  await selectOption('publication-questionnaire', 'v1 · Ready');
+  await waitFor(() => !container.querySelector('#publication-model').disabled);
+  await act(async () => container.querySelector('#publication-model').click());
+  await waitFor(() => !!document.querySelector('[role="option"][aria-disabled="true"]'));
+  assert.equal([...document.querySelectorAll('[role="option"]')].find(el => el.textContent === 'v2 · Draft').getAttribute('aria-disabled'), 'true');
+  await act(async () => [...document.querySelectorAll('[role="option"]')].filter(el => el.textContent === 'v1 · Ready').at(-1).click());
+  const confirm = () => [...container.querySelectorAll('button')].find(el => el.textContent === 'Confirm');
+  await waitFor(() => confirm().disabled === false);
+  await act(async () => confirm().click());
+  await waitFor(() => !!calculator.publication);
+  await waitFor(() => document.body.textContent.includes('Calculator published.'));
+  assert.deepEqual(JSON.parse(managementRequests.find(config => config.method === 'put').data), { modelVersionId: modelId });
+  await clickTab('Questionnaire');
+  assert.equal(container.querySelector('table:not(.sr-only) tbody tr td:nth-child(3)').textContent, 'Published');
+  assert.equal(container.querySelector('table:not(.sr-only) tbody tr td:nth-child(4) a').textContent, 'v1');
+  assert.equal(container.querySelector('table:not(.sr-only) tbody tr td:nth-child(4) a').getAttribute('href'), `/calculators-management/${calculatorId}/versions/${versionId}/models/${modelId}`);
+  await clickTab('Overview');
+  await selectOption('publication-questionnaire', 'v2 · Ready');
+  await waitFor(() => container.textContent.includes('No models available for this questionnaire.'));
+  assert.equal(confirm().disabled, true);
+  assert.equal(container.querySelector('#publication-model [data-slot="select-value"]').textContent, 'Select model');
+  await act(async () => [...container.querySelectorAll('button')].find(el => el.textContent === 'Unpublish').click());
+  await waitFor(() => calculator.publication === null);
+  assert.deepEqual(JSON.parse(managementRequests.filter(config => config.method === 'put').at(-1).data), { modelVersionId: null });
+});
+
+
+test('publication errors preserve selection and model errors can be retried', async () => {
+  role = 'CLINICIAN'; auth = authenticated();
+  let failModels = true;
+  const calculator = { ...detailFixture(), versions: [versionFixture()] };
+  managementTransport = async config => {
+    if (config.url.endsWith('/publication')) return response(config, 409, { field: 'modelVersionId', message: 'This model is no longer Ready.' });
+    if (config.url.includes('/versions/')) return failModels
+      ? response(config, 503, { message: 'Models are temporarily unavailable.' })
+      : response(config, 200, { ...versionFixture(), questions: [], decisionOptions: [], modelVersions: [{ id: modelId, calculatorVersionId: versionId, version: 1, status: 'READY', source: 'MANUAL', parentModelId: null, trainingRunId: null, ...audit }] });
+    return response(config, 200, calculator);
+  };
+  await mount(`/calculators-management/${calculatorId}`);
+  await waitFor(() => !!container.querySelector('#publication-questionnaire'));
+  await selectOption('publication-questionnaire', 'v1 · Ready');
+  await waitFor(() => container.textContent.includes('Models are temporarily unavailable.'));
+  assert.equal(container.querySelector('#publication-model').disabled, true);
+  failModels = false;
+  await act(async () => [...container.querySelectorAll('button')].find(el => el.textContent === 'Retry models').click());
+  await waitFor(() => !container.querySelector('#publication-model').disabled);
+  await selectOption('publication-model', 'v1 · Ready');
+  await waitFor(() => ![...container.querySelectorAll('button')].find(el => el.textContent === 'Confirm').disabled);
+  await act(async () => [...container.querySelectorAll('button')].find(el => el.textContent === 'Confirm').click());
+  await waitFor(() => container.textContent.includes('This model is no longer Ready.'));
+  assert.equal(container.querySelector('#publication-model').getAttribute('aria-invalid'), 'true');
+  assert.match(container.querySelector('#publication-model').textContent, /v1/);
+});
+

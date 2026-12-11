@@ -32,7 +32,16 @@ one feedback, regardless of the number of reviewers. Empty scopes return zeros.
 The detail schemas/types are `calculatorDetailsSchema` / `CalculatorDetails`,
 `questionnaireDetailsSchema` / `QuestionnaireDetails`, and
 `modelDetailsSchema` / `ModelDetails`; `AssessmentSummary` is shared.
-List and mutation response contracts are unchanged. No UI consumes these counts yet.
+List and mutation response contracts are unchanged.
+All three Overview tabs render Total assessments and With feedback inside their
+existing details metadata grid through `AssessmentSummaryFields`, using grouped
+integers including zero. No separate section or statistics request is needed.
+Calculator Overview shows Name, an optional Published badge under Publication,
+the two counts, Created and Updated. Edit opens `CalculatorRenameDialog`; Save
+renames the calculator and Cancel discards changes. The existing questionnaire
+and model publication selector remains below the details in calculator Overview.
+The existing design direction follows Unslop by Damir Sokolovsky
+([@heydamir](https://x.com/heydamir)), licensed under CC BY 4.0.
 
 Every API function corresponds to a single backend endpoint, validates its input
 and response, and preserves Axios errors. Management functions receive an explicit
