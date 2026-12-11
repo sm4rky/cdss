@@ -24,6 +24,16 @@ with every questionnaire summary, without pagination. There is no GET /versions,
 no getQuestionnaireVersions function and no useQuestionnaireVersions hook.
 Use `useCalculator(calculatorId).data?.versions` when building the UI.
 
+The three GET details functions (`getCalculator`, `getQuestionnaire`, `getModel`)
+also return required `assessmentSummary: { totalSubmitted, totalWithFeedback }`.
+These are all-time counts scoped to the calculator, questionnaire version, or
+model version respectively. `totalWithFeedback` counts assessments with at least
+one feedback, regardless of the number of reviewers. Empty scopes return zeros.
+The detail schemas/types are `calculatorDetailsSchema` / `CalculatorDetails`,
+`questionnaireDetailsSchema` / `QuestionnaireDetails`, and
+`modelDetailsSchema` / `ModelDetails`; `AssessmentSummary` is shared.
+List and mutation response contracts are unchanged. No UI consumes these counts yet.
+
 Every API function corresponds to a single backend endpoint, validates its input
 and response, and preserves Axios errors. Management functions receive an explicit
 Cognito access token. Read functions accept AbortSignal and hooks forward query

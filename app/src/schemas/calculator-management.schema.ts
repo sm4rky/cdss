@@ -178,3 +178,25 @@ export type Publication = z.infer<typeof publicationSchema>;
 export type QuestionRule = z.infer<typeof questionRuleSchema>;
 export type OptionRule = z.infer<typeof optionRuleSchema>;
 export type DecisionRule = z.infer<typeof decisionRuleSchema>;
+
+export const assessmentSummarySchema = z
+  .object({
+    totalSubmitted: z.number().int().nonnegative(),
+    totalWithFeedback: z.number().int().nonnegative(),
+  })
+  .refine((value) => value.totalWithFeedback <= value.totalSubmitted, {
+    message: "Feedback assessments cannot exceed total assessments",
+  });
+export const calculatorDetailsSchema = calculatorDetailSchema.extend({
+  assessmentSummary: assessmentSummarySchema,
+});
+export const questionnaireDetailsSchema = questionnaireSchema.extend({
+  assessmentSummary: assessmentSummarySchema,
+});
+export const modelDetailsSchema = modelSchema.extend({
+  assessmentSummary: assessmentSummarySchema,
+});
+export type AssessmentSummary = z.infer<typeof assessmentSummarySchema>;
+export type CalculatorDetails = z.infer<typeof calculatorDetailsSchema>;
+export type QuestionnaireDetails = z.infer<typeof questionnaireDetailsSchema>;
+export type ModelDetails = z.infer<typeof modelDetailsSchema>;

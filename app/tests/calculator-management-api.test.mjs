@@ -8,6 +8,7 @@ import { getCalculatorApiError } from '@/lib/calculator-api-error.ts';
 export const c = '342bc219-009c-4be8-899a-a3c4d4a03fc3',
   v = 'cb8230fd-5ee5-4efa-ad0e-96a0d005aa4c',
   m = 'e68dccef-1e5b-40bb-bf33-74f479d7a95c';
+const assessmentSummary = { totalSubmitted: 0, totalWithFeedback: 0 };
 const audit = {
   createdAt: '2026-12-08T12:00:00.000Z',
   updatedAt: '2026-12-08T12:00:00.000Z',
@@ -82,7 +83,7 @@ for (const [name, method, url, invoke, data, body] of [
     'get',
     `/calculators/${c}`,
     (t) => api.getCalculator(t, c),
-    { ...calculator, versions: [version] },
+    { ...calculator, versions: [version], assessmentSummary },
   ],
   [
     'rename',
@@ -105,7 +106,7 @@ for (const [name, method, url, invoke, data, body] of [
     'get',
     vp,
     (t) => api.getQuestionnaire(t, c, v),
-    questionnaire,
+    { ...questionnaire, assessmentSummary },
   ],
   [
     'save questionnaire',
@@ -132,7 +133,7 @@ for (const [name, method, url, invoke, data, body] of [
     model,
     { sourceModelVersionId: m },
   ],
-  ['model', 'get', mp, (t) => api.getModel(t, c, v, m), model],
+  ['model', 'get', mp, (t) => api.getModel(t, c, v, m), { ...model, assessmentSummary }],
   [
     'save model',
     'put',
@@ -338,3 +339,5 @@ test('updated list and detail contracts require counts and full versions', () =>
     );
   assert.equal(typeof api.getQuestionnaireVersions, 'undefined');
 });
+
+

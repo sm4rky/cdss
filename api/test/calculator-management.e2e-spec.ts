@@ -134,6 +134,10 @@ describe('Calculator management (PostgreSQL)', () => {
       if (actor)
         await prisma.$transaction(async (tx) => {
           const cs = { createdBy: actor };
+          await tx.feedback.deleteMany({
+            where: { assessment: { modelVersion: cs } },
+          });
+          await tx.assessment.deleteMany({ where: { modelVersion: cs } });
           await tx.calculator.updateMany({
             where: cs,
             data: { publicModelVersionId: null },
@@ -168,6 +172,74 @@ describe('Calculator management (PostgreSQL)', () => {
     } finally {
       await app?.close();
     }
+  });
+
+  it('counts all-time assessments and distinct assessments with feedback in each details scope', async () => {
+    const v = await version();
+    const m = await model(v);
+    const sibling = await model(v);
+    const otherVersion = await version();
+    const otherModel = await model(otherVersion);
+    const empty = { totalSubmitted: 0, totalWithFeedback: 0 };
+    expect(
+      (await ok<{ assessmentSummary: typeof empty }>('GET', mPath(v.id, m.id)))
+        .assessmentSummary,
+    ).toEqual(empty);
+    const rows = [];
+    for (const [mv, qv, date] of [
+      [m, v, '2020-01-01'],
+      [m, v, '2026-12-01'],
+      [sibling, v, '2024-02-01'],
+      [otherModel, otherVersion, '2025-03-01'],
+    ] as const) {
+      rows.push(
+        await prisma.assessment.create({
+          data: {
+            modelVersionId: mv.id,
+            answers: [],
+            score: '0',
+            decisionOptionId: qv.decisionOptions[0].id,
+            createdAt: new Date(date),
+          },
+        }),
+      );
+    }
+    const reviewer = await prisma.user.findUniqueOrThrow({
+      where: { sub: `${sub}-public` },
+    });
+    await prisma.feedback.createMany({
+      data: [
+        {
+          assessmentId: rows[0].id,
+          reviewerId: actor,
+          decisionOptionId: v.decisionOptions[0].id,
+        },
+        {
+          assessmentId: rows[0].id,
+          reviewerId: reviewer.id,
+          decisionOptionId: v.decisionOptions[0].id,
+        },
+        {
+          assessmentId: rows[2].id,
+          reviewerId: actor,
+          decisionOptionId: v.decisionOptions[0].id,
+        },
+      ],
+    });
+    for (const [path, expected] of [
+      [`/${c}`, { totalSubmitted: 4, totalWithFeedback: 2 }],
+      [vPath(v.id), { totalSubmitted: 3, totalWithFeedback: 2 }],
+      [mPath(v.id, m.id), { totalSubmitted: 2, totalWithFeedback: 1 }],
+      [vPath(otherVersion.id), { totalSubmitted: 1, totalWithFeedback: 0 }],
+    ] as const) {
+      expect(
+        (await ok<{ assessmentSummary: typeof empty }>('GET', path))
+          .assessmentSummary,
+      ).toEqual(expected);
+    }
+    expect((await call('GET', mPath(v.id, otherModel.id))).statusCode).toBe(
+      404,
+    );
   });
 
   it('creates, saves, confirms, publishes, lists publicly, and unpublishes with audit', async () => {
@@ -429,8 +501,8 @@ describe('Calculator management (PostgreSQL)', () => {
       (await call('PUT', `${vPath(v.id)}/questionnaire`, questionnaire))
         .statusCode,
     ).toBe(409);
-    expect(await ok('POST', `${vPath(v.id)}/confirm`)).toEqual(
-      await ok('GET', vPath(v.id)),
+    expect(await ok('GET', vPath(v.id))).toMatchObject(
+      await ok<QuestionnaireResponseDto>('POST', `${vPath(v.id)}/confirm`),
     );
   });
   it('confirms tied thresholds at 0, an interior score, and 100; rejects decreasing thresholds', async () => {

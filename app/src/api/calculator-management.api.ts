@@ -42,7 +42,7 @@ export async function getCalculator(
   c: string,
   signal?: AbortSignal,
 ) {
-  return s.calculatorDetailSchema.parse(
+  return s.calculatorDetailsSchema.parse(
     (await apiClient.get<unknown>(cPath(c), config(token, signal))).data,
   );
 }
@@ -84,7 +84,7 @@ export async function getQuestionnaire(
   v: string,
   signal?: AbortSignal,
 ) {
-  return s.questionnaireSchema.parse(
+  return s.questionnaireDetailsSchema.parse(
     (await apiClient.get<unknown>(vPath(c, v), config(token, signal))).data,
   );
 }
@@ -145,7 +145,7 @@ export async function getModel(
   m: string,
   signal?: AbortSignal,
 ) {
-  return s.modelSchema.parse(
+  return s.modelDetailsSchema.parse(
     (await apiClient.get<unknown>(mPath(c, v, m), config(token, signal))).data,
   );
 }

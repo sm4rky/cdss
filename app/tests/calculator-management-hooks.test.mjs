@@ -17,6 +17,7 @@ const hooks = await import('@/hooks/use-calculator-management.ts');
 const c = '342bc219-009c-4be8-899a-a3c4d4a03fc3';
 const v = 'cb8230fd-5ee5-4efa-ad0e-96a0d005aa4c';
 const calculator = {
+  assessmentSummary: { totalSubmitted: 0, totalWithFeedback: 0 },
   id: c,
   name: 'Synthetic',
   versions: [],

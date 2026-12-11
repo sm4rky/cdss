@@ -14,6 +14,10 @@ import { PrismaService } from '@/prisma/prisma.service';
 import { QuestionnaireDto, ScoringDto } from '@/calculators/management.dto';
 import type {
   CalculatorResponseDto,
+  CalculatorDetailResponseDto,
+  QuestionnaireDetailResponseDto,
+  ModelDetailResponseDto,
+  AssessmentSummaryDto,
   ModelResponseDto,
   QuestionnaireResponseDto,
 } from '@/calculators/management-response.dto';
@@ -219,8 +223,29 @@ export class CalculatorManagementService {
       { isolationLevel: 'RepeatableRead' },
     );
   }
-  async get(id: string): Promise<CalculatorResponseDto> {
-    return this.calculator(this.prisma, id);
+  private async assessmentSummary(
+    tx: Tx,
+    where: Prisma.AssessmentWhereInput,
+  ): Promise<AssessmentSummaryDto> {
+    const totalSubmitted = await tx.assessment.count({ where });
+    const totalWithFeedback = await tx.assessment.count({
+      where: { ...where, feedback: { some: {} } },
+    });
+    return { totalSubmitted, totalWithFeedback };
+  }
+  async get(id: string): Promise<CalculatorDetailResponseDto> {
+    return this.prisma.$transaction(
+      async (tx) => {
+        const row = await this.calculator(tx, id);
+        return {
+          ...row,
+          assessmentSummary: await this.assessmentSummary(tx, {
+            modelVersion: { calculatorVersion: { calculatorId: id } },
+          }),
+        };
+      },
+      { isolationLevel: 'RepeatableRead' },
+    );
   }
   async create(name: string, actor: string): Promise<CalculatorResponseDto> {
     return this.write(async (tx) => {
@@ -244,8 +269,22 @@ export class CalculatorManagementService {
       return this.calculator(tx, id);
     });
   }
-  async getVersion(c: string, v: string): Promise<QuestionnaireResponseDto> {
-    return this.questionnaire(this.prisma, c, v);
+  async getVersion(
+    c: string,
+    v: string,
+  ): Promise<QuestionnaireDetailResponseDto> {
+    return this.prisma.$transaction(
+      async (tx) => {
+        const row = await this.questionnaire(tx, c, v);
+        return {
+          ...row,
+          assessmentSummary: await this.assessmentSummary(tx, {
+            modelVersion: { calculatorVersionId: v },
+          }),
+        };
+      },
+      { isolationLevel: 'RepeatableRead' },
+    );
   }
   async createVersion(
     c: string,
@@ -419,8 +458,23 @@ export class CalculatorManagementService {
       return this.questionnaire(tx, c, v);
     });
   }
-  async getModel(c: string, v: string, m: string): Promise<ModelResponseDto> {
-    return this.modelResponse(await this.model(this.prisma, c, v, m));
+  async getModel(
+    c: string,
+    v: string,
+    m: string,
+  ): Promise<ModelDetailResponseDto> {
+    return this.prisma.$transaction(
+      async (tx) => {
+        const row = await this.model(tx, c, v, m);
+        return {
+          ...this.modelResponse(row),
+          assessmentSummary: await this.assessmentSummary(tx, {
+            modelVersionId: m,
+          }),
+        };
+      },
+      { isolationLevel: 'RepeatableRead' },
+    );
   }
   async createModel(
     c: string,

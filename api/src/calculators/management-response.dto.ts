@@ -10,6 +10,19 @@ export interface AuditDto {
   createdBy: string;
   updatedBy: string;
 }
+export interface AssessmentSummaryDto {
+  totalSubmitted: number;
+  totalWithFeedback: number;
+}
+export type CalculatorDetailResponseDto = CalculatorResponseDto & {
+  assessmentSummary: AssessmentSummaryDto;
+};
+export type QuestionnaireDetailResponseDto = QuestionnaireResponseDto & {
+  assessmentSummary: AssessmentSummaryDto;
+};
+export type ModelDetailResponseDto = ModelResponseDto & {
+  assessmentSummary: AssessmentSummaryDto;
+};
 export interface VersionSummaryDto extends AuditDto {
   id: string;
   calculatorId: string;

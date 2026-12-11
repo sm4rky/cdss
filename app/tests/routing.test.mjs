@@ -125,10 +125,10 @@ const calculatorId = '66122e75-2bc8-4377-a782-df7600a11013';
 const versionId = '76122e75-2bc8-4377-a782-df7600a11013';
 const modelId = '86122e75-2bc8-4377-a782-df7600a11013';
 const audit = { createdAt: '2026-12-08T12:00:00Z', updatedAt: '2026-12-08T12:00:00Z', createdBy: calculatorId, updatedBy: calculatorId };
-function detailFixture() { return { id: calculatorId, name: 'Clinical score', publicModelVersionId: null, publication: null, versions: [], ...audit }; }
-function versionFixture() { return { id: versionId, calculatorId, version: 1, status: 'READY', ...audit }; }
+function detailFixture() { return { assessmentSummary: { totalSubmitted: 0, totalWithFeedback: 0 }, id: calculatorId, name: 'Clinical score', publicModelVersionId: null, publication: null, versions: [], ...audit }; }
+function versionFixture() { return { assessmentSummary: { totalSubmitted: 0, totalWithFeedback: 0 }, id: versionId, calculatorId, version: 1, status: 'READY', ...audit }; }
 function modelFixture() {
-  return { id: modelId, calculatorVersionId: versionId, version: 1, status: 'READY', source: 'MANUAL', parentModelId: null, trainingRunId: null, ...audit,
+  return { assessmentSummary: { totalSubmitted: 0, totalWithFeedback: 0 }, id: modelId, calculatorVersionId: versionId, version: 1, status: 'READY', source: 'MANUAL', parentModelId: null, trainingRunId: null, ...audit,
     questionRules: [
       { questionId: calculatorId, weight: '60.00', scoringMethod: 'YES_NO', optionRules: [] },
       { questionId: modelId, weight: '40.00', scoringMethod: 'SINGLE_OPTION', optionRules: [{ questionOptionId: calculatorId, weight: '1.250000' }, { questionOptionId: modelId, weight: '0.000000' }] },
