@@ -11,6 +11,7 @@ import { CalculatorBreadcrumbs } from '@/components/calculators/calculator-bread
 import { ModelOverview } from '@/components/calculators/model-overview';
 import { ModelScoringDetails } from '@/components/calculators/model-scoring-details';
 import { ModelPublishDialog } from '@/components/calculators/model-publish-dialog';
+import { AssessmentStatistics } from '@/components/assessments/assessment-statistics';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
@@ -97,8 +98,8 @@ export function ModelVersionPage() {
           </Button>
         </div>
       ) : model && questionnaire && calculator ? (
-        <Tabs key={model.id} defaultValue="overview" className="gap-6">
-          <div className="border-b">
+        <Tabs key={model.id} defaultValue="overview" className="min-w-0 gap-6">
+          <div className="min-w-0 overflow-x-auto border-b">
             <TabsList
               variant="line"
               className="gap-2 p-0 group-data-horizontal/tabs:h-12"
@@ -109,6 +110,14 @@ export function ModelVersionPage() {
               >
                 Overview
               </TabsTrigger>
+              {model.status === 'READY' && (
+                <TabsTrigger
+                  value="statistics"
+                  className="h-12 flex-none rounded-none px-3"
+                >
+                  Statistics
+                </TabsTrigger>
+              )}
             </TabsList>
           </div>
           <TabsContent value="overview" keepMounted className="space-y-8">
@@ -166,9 +175,21 @@ export function ModelVersionPage() {
               }
             />
             <div className="border-t pt-6">
-              <ModelScoringDetails questionnaire={questionnaire} model={model} />
+              <ModelScoringDetails
+                questionnaire={questionnaire}
+                model={model}
+              />
             </div>
           </TabsContent>
+          {model.status === 'READY' && (
+            <TabsContent value="statistics" className="min-w-0 max-w-full">
+              <AssessmentStatistics
+                calculatorId={calculator.id}
+                calculatorVersionId={questionnaire.id}
+                modelVersionId={model.id}
+              />
+            </TabsContent>
+          )}
         </Tabs>
       ) : (
         <p role="status" className="text-sm text-muted-foreground">

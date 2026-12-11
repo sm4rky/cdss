@@ -44,3 +44,35 @@ export type HistoryScopeFilters = Pick<
   AssessmentListQuery,
   (typeof filterKeys)[number]
 >;
+export type AssessmentFilterOptions = {
+  fixed?: HistoryScopeFilters;
+  fields?: Partial<Record<keyof HistoryScopeFilters, boolean>>;
+};
+export function fixedAssessmentFilters(
+  options: AssessmentFilterOptions,
+): HistoryScopeFilters {
+  return Object.fromEntries(
+    filterKeys
+      .filter((key) => options.fixed?.[key] !== undefined)
+      .map((key) => [key, options.fixed![key]]),
+  );
+}
+export function isAssessmentFilterVisible(
+  key: keyof HistoryScopeFilters,
+  options: AssessmentFilterOptions = {},
+) {
+  return options.fields?.[key] ?? options.fixed?.[key] === undefined;
+}
+export function editableAssessmentFilters(
+  query: AssessmentListQuery,
+  options: AssessmentFilterOptions = {},
+): HistoryScopeFilters {
+  return Object.fromEntries(
+    filterKeys
+      .filter(
+        (key) =>
+          isAssessmentFilterVisible(key, options) && query[key] !== undefined,
+      )
+      .map((key) => [key, query[key]]),
+  );
+}

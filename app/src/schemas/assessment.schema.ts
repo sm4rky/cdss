@@ -90,17 +90,34 @@ export const assessmentDetailSchema = historyItemSchema.extend({
   ),
   myFeedback: feedbackSchema.nullable(),
 });
-export const statsSchema = z.object({
-  totalSubmitted: z.number().int().nonnegative(),
-  totalWithFeedback: z.number().int().nonnegative(),
-  days: z.array(
-    z.object({
-      date: z.string(),
-      submitted: z.number().int().nonnegative(),
-      withFeedback: z.number().int().nonnegative(),
-    }),
-  ),
-});
+export const statsSchema = z
+  .object({
+    totalSubmitted: z.number().int().nonnegative(),
+    totalWithFeedback: z.number().int().nonnegative(),
+    days: z.array(
+      z.object({
+        date: z.iso.date(),
+        submitted: z.number().int().nonnegative(),
+        withFeedback: z.number().int().nonnegative(),
+      }),
+    ),
+  })
+  .superRefine((stats, context) => {
+    const dates = new Set(stats.days.map((day) => day.date));
+    if (
+      dates.size !== stats.days.length ||
+      stats.totalWithFeedback > stats.totalSubmitted ||
+      stats.days.some((day) => day.withFeedback > day.submitted) ||
+      stats.days.reduce((total, day) => total + day.submitted, 0) !==
+        stats.totalSubmitted ||
+      stats.days.reduce((total, day) => total + day.withFeedback, 0) !==
+        stats.totalWithFeedback
+    )
+      context.addIssue({
+        code: 'custom',
+        message: 'Inconsistent assessment statistics',
+      });
+  });
 export type AssessmentForm = z.infer<typeof assessmentFormSchema>;
 export type AssessmentAnswer = z.infer<typeof answerSchema>;
 export type AssessmentRequest = z.infer<typeof assessmentRequestSchema>;

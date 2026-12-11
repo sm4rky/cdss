@@ -67,7 +67,7 @@ export function useCalculator(c: string) {
   });
 }
 // Paginated choices reuse the management endpoint without truncating at 100.
-export function useCalculatorFilterOptions() {
+export function useCalculatorFilterOptions(enabled = true) {
   const a = useManagementAccess();
   return useInfiniteQuery({
     queryKey: [...calculatorManagementKeys.root(a.subject), 'filter-options'],
@@ -85,7 +85,7 @@ export function useCalculatorFilterOptions() {
       ),
     getNextPageParam: (last) =>
       last.page < last.totalPages ? last.page + 1 : undefined,
-    enabled: a.enabled,
+    enabled: a.enabled && enabled,
     staleTime: 60_000,
     retry: false,
   });

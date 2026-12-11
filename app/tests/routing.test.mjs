@@ -55,7 +55,7 @@ Object.defineProperty(globalThis, 'navigator', {
 
 const { createElement: h, act } = await import('react');
 const { createRoot } = await import('react-dom/client');
-const { createMemoryRouter, RouterProvider, matchRoutes } =
+const { createMemoryRouter, RouterProvider, matchRoutes, useParams } =
   await import('react-router-dom');
 const { QueryClient, QueryClientProvider } =
   await import('@tanstack/react-query');
@@ -70,6 +70,9 @@ const { CalculatorQuestionPage } =
   await import('@/pages/calculator-question-page.tsx');
 const { useAssessmentWorkflow } = await import('@/stores/assessment-workflow.ts');
 const { assessmentKeys } = await import('@/hooks/use-assessments.ts');
+const { AssessmentStatistics } = await import('@/components/assessments/assessment-statistics.tsx');
+const { mondayOfWeek, shiftDate, weekLabel } = await import('@/lib/assessment-statistics.ts');
+function StatisticsFixture() { const { scopeId } = useParams(); return h(AssessmentStatistics, scopeId ? { calculatorId: scopeId } : {}); }
 const { getPostLoginDestination } = await import('@/lib/auth-callback.ts');
 const { clinicianNavigation, isNavigationItemActive } = await import('@/config/navigation.ts');
 
@@ -116,6 +119,8 @@ let resultRequests;
 let resultTransport;
 let historyRequests;
 let historyTransport;
+let statsRequests;
+let statsTransport;
 const calculatorId = '66122e75-2bc8-4377-a782-df7600a11013';
 const versionId = '76122e75-2bc8-4377-a782-df7600a11013';
 const modelId = '86122e75-2bc8-4377-a782-df7600a11013';
@@ -171,7 +176,7 @@ function tree() {
 
 async function mount(path, entries = [path]) {
   client = new QueryClient();
-  router = createMemoryRouter(routes, { initialEntries: entries });
+  router = createMemoryRouter([...routes, {path:'/statistics-test/:scopeId?',element:h(StatisticsFixture)}], { initialEntries: entries });
   container = document.createElement('div');
   document.body.append(container);
   root = createRoot(container);
@@ -210,6 +215,8 @@ beforeEach(() => {
   questionnaireRequests = [];
   resultRequests = [];
   historyRequests = [];
+  statsRequests = [];
+  statsTransport = async config => response(config,200,{totalSubmitted:0,totalWithFeedback:0,days:[]});
   historyTransport = async config => response(config,200,{items:[],total:0,page:config.params.page,pageSize:config.params.pageSize,totalPages:0});
   resultTransport = async config => response(config,404,{message:'Missing assessment'});
   questionnaireTransport = async config => response(config, 200, {
@@ -244,6 +251,7 @@ beforeEach(() => {
       role,
     });
   apiClient.defaults.adapter = (config) => {
+    if (config.url === '/assessments/stats') { statsRequests.push(config);return statsTransport(config); }
     if (config.url === '/assessments') {
       historyRequests.push(config);
       return historyTransport(config);
@@ -712,7 +720,7 @@ test('management table renders publication versions and leaves unpublished cells
   await mount('/calculators-management');
   await waitFor(() => container.querySelectorAll('tbody tr').length === 2);
   assert.equal(pageText(), 'Calculators management');
-  assert.deepEqual([...container.querySelectorAll('th')].map(el => el.textContent), ['Calculator', 'Publication', 'Questionnaire', 'Model', 'Updated']);
+  assert.deepEqual([...container.querySelectorAll('table:not(.sr-only) th')].map(el => el.textContent), ['Calculator', 'Publication', 'Questionnaire', 'Model', 'Updated']);
   const rows = container.querySelectorAll('tbody tr');
   assert.deepEqual([...rows[0].querySelectorAll('td')].slice(1, 4).map(el => el.textContent), ['', '', '']);
   assert.deepEqual([...rows[1].querySelectorAll('td')].slice(1, 4).map(el => el.textContent), ['Published', 'v2', 'v3']);
@@ -931,7 +939,7 @@ test('calculator details use breadcrumbs, lazy model loading and an empty questi
   assert.equal([...container.querySelectorAll('button')].find(el => el.textContent === 'Confirm').disabled, true);
   await clickTab('Questionnaire');
   assert.match(container.querySelector('[role="tabpanel"]:not([hidden])').textContent, /No questionnaires yet/);
-  assert.deepEqual([...container.querySelectorAll('th')].map(el => el.textContent), ['Version', 'Status', 'Publication', 'Model', 'Created', 'Updated', 'Actions']);
+  assert.deepEqual([...container.querySelectorAll('table:not(.sr-only) th')].map(el => el.textContent), ['Version', 'Status', 'Publication', 'Model', 'Created', 'Updated', 'Actions']);
   assert.equal(container.querySelector('[aria-label="Search calculators"]'), null);
   assert.equal(container.querySelector('[aria-label="Next page"]'), null);
 });
@@ -994,9 +1002,9 @@ test('publication loads models for the selected questionnaire, blocks drafts and
   await waitFor(() => document.body.textContent.includes('Calculator published.'));
   assert.deepEqual(JSON.parse(managementRequests.find(config => config.method === 'put').data), { modelVersionId: modelId });
   await clickTab('Questionnaire');
-  assert.equal(container.querySelector('tbody tr td:nth-child(3)').textContent, 'Published');
-  assert.equal(container.querySelector('tbody tr td:nth-child(4) a').textContent, 'v1');
-  assert.equal(container.querySelector('tbody tr td:nth-child(4) a').getAttribute('href'), `/calculators-management/${calculatorId}/versions/${versionId}/models/${modelId}`);
+  assert.equal(container.querySelector('table:not(.sr-only) tbody tr td:nth-child(3)').textContent, 'Published');
+  assert.equal(container.querySelector('table:not(.sr-only) tbody tr td:nth-child(4) a').textContent, 'v1');
+  assert.equal(container.querySelector('table:not(.sr-only) tbody tr td:nth-child(4) a').getAttribute('href'), `/calculators-management/${calculatorId}/versions/${versionId}/models/${modelId}`);
   await clickTab('Overview');
   await selectOption('publication-questionnaire', 'v2 · Ready');
   await waitFor(() => container.textContent.includes('No models available for this questionnaire.'));
@@ -1210,7 +1218,7 @@ test('model details show metadata, breadcrumbs and scoring matched by ID in ques
   assert.ok(basedOn.getAttribute('href').endsWith(`/models/${extraId}`));
   assert.ok(container.textContent.includes('Published'));
   assert.equal([...container.querySelectorAll('button')].some(el => el.textContent === 'Publish'), false);
-  assert.deepEqual([...container.querySelectorAll('[role="tab"]')].map(el => el.textContent), ['Overview']);
+  assert.deepEqual([...container.querySelectorAll('[role="tab"]')].map(el => el.textContent), ['Overview', 'Statistics']);
   const section = container.querySelector('[aria-labelledby="model-questions-heading"]');
   const rows = [...section.querySelector('ol').children];
   assert.ok(rows[0].textContent.includes('First question'));
@@ -1449,7 +1457,7 @@ test('model editor fixes the first threshold at zero and blocks Ready editing', 
   assert.equal(container.querySelector(`input#min-score-${versionId}`), null);
   assert.equal(container.querySelector(`#min-score-${versionId}`).textContent, '0');
   assert.ok(editorButton('Reset thresholds'));
-  assert.equal(container.querySelectorAll('th').length, 3);
+  assert.equal(container.querySelectorAll('table:not(.sr-only) th').length, 3);
   mockRelativeModelEditor({ initial: modelFixture() });
   client.clear();
   await navigate(modelEditPath().replace(modelId, calculatorId));
@@ -1989,8 +1997,102 @@ function historyItem(id=calculatorId, hasFeedback=false) {
 }
 async function openHistory(path='/assessments') { role='CLINICIAN';auth=authenticated();await mount(path);await waitFor(()=>historyRequests.length>0 && !container.querySelector('table[aria-busy="true"]')); }
 function historyButton(label) { return [...container.querySelectorAll('button')].find(b=>b.textContent.trim()===label); }
-async function openHistoryFilters() { await act(async()=>[...container.querySelectorAll('button')].find(b=>/^Filters/.test(b.textContent)).click());await waitFor(()=>!!document.querySelector('#assessment-filter-calculator')); }
+async function openHistoryFilters() { await act(async()=>[...container.querySelectorAll('button')].find(b=>/^Filters/.test(b.textContent)).click());await waitFor(()=>!!document.querySelector('#assessment-filter-feedback')); }
 function filterButton(label){return [...document.querySelectorAll('button')].find(b=>b.textContent.trim()===label);}
+
+function statisticsSection() { return container.querySelector('section[aria-label="Assessment statistics"]'); }
+function weekButton(label) { return statisticsSection().querySelector(`button[aria-label="${label}"]`); }
+async function openStatistics(path='/statistics-test') { role='CLINICIAN';auth=authenticated();await mount(path);await waitFor(()=>!!statisticsSection()?.querySelector('table')); }
+test('statistics global week sends UTC Monday-Sunday and renders three metrics with seven daily totals',async()=>{
+ const start=mondayOfWeek();statsTransport=async config=>response(config,200,{totalSubmitted:13,totalWithFeedback:5,days:[{date:start,submitted:13,withFeedback:5}]});
+ await openStatistics();assert.deepEqual(JSON.parse(JSON.stringify(statsRequests[0].params)),{from:start,to:shiftDate(start,6)});
+ assert.deepEqual([...statisticsSection().querySelectorAll('dl dd')].map(el=>el.textContent),['13','5','38.5%']);
+ assert.equal(statisticsSection().querySelectorAll('table tbody tr').length,7);
+ assert.deepEqual([...statisticsSection().querySelector('table tbody tr').querySelectorAll('td')].map(el=>el.textContent),['13','5','8']);
+ assert.equal(weekButton('Next week').disabled,true);assert.equal(statisticsSection().querySelectorAll('select,input').length,0);
+ assert.equal(statisticsSection().querySelectorAll('.recharts-bar').length,2);assert.match(statisticsSection().textContent,/This week/);
+});
+test('statistics weeks cache independently, reset on scope change and reject late old-week responses',async()=>{
+ await openStatistics('/statistics-test/'+calculatorId);const start=mondayOfWeek();
+ await act(async()=>weekButton('Previous week').click());await waitFor(()=>!!statisticsSection().querySelector('table')&&statsRequests.at(-1).params.from===shiftDate(start,-7));
+ assert.match(statisticsSection().textContent,/Last week/);assert.equal(weekButton('Next week').disabled,false);
+ const count=statsRequests.length;await act(async()=>weekButton('Next week').click());await waitFor(()=>statisticsSection().textContent.includes('This week'));assert.equal(statsRequests.length,count);
+ await act(async()=>weekButton('Previous week').click());await waitFor(()=>statisticsSection().textContent.includes('Last week'));assert.equal(statsRequests.length,count);
+ let finish;statsTransport=config=>new Promise(resolve=>{finish=()=>resolve(response(config,200,{totalSubmitted:99,totalWithFeedback:0,days:[{date:config.params.from,submitted:99,withFeedback:0}]}));});
+ await act(async()=>weekButton('Previous week').click());await waitFor(()=>!!finish);const pending=statsRequests.at(-1);
+ assert.match(statisticsSection().textContent,/Loading assessment statistics/);
+ statsTransport=async config=>response(config,200,{totalSubmitted:0,totalWithFeedback:0,days:[]});
+ await navigate('/statistics-test/'+modelId);await waitFor(()=>statsRequests.at(-1).params.calculatorId===modelId&&!!statisticsSection().querySelector('table'));
+ assert.equal(statsRequests.at(-1).params.from,start);assert.match(statisticsSection().textContent,/This week/);assert.equal(pending.signal.aborted,true);
+ await act(async()=>finish());assert.deepEqual([...statisticsSection().querySelectorAll('dl dd')].map(el=>el.textContent),['0','0','—']);
+});
+test('statistics loading, request and invalid-count errors recover without masquerading as a zero week',async()=>{
+ let finish;statsTransport=config=>new Promise((resolve,reject)=>{finish=()=>{try{resolve(response(config,503,{message:'Private database details'}));}catch(error){reject(error);}};});
+ role='CLINICIAN';auth=authenticated();await mount('/statistics-test');await waitFor(()=>!!finish);
+ assert.ok(statisticsSection().querySelector('[data-slot="skeleton"]'));assert.equal(statisticsSection().querySelector('table'),null);
+ await act(async()=>finish());await waitFor(()=>!!statisticsSection().querySelector('[role="alert"]'));assert.equal(container.textContent.includes('Private database details'),false);
+ assert.deepEqual([...statisticsSection().querySelectorAll('dl dd')].map(el=>el.textContent),['—','—','—']);assert.equal(weekButton('Previous week').disabled,false);
+ statsTransport=async config=>response(config,200,{totalSubmitted:1,totalWithFeedback:2,days:[{date:config.params.from,submitted:1,withFeedback:2}]});
+ await act(async()=>historyButton('Retry').click());await waitFor(()=>statsRequests.length===2&&statisticsSection().getAttribute('aria-busy')==='false');assert.ok(statisticsSection().querySelector('[role="alert"]'));
+ statsTransport=async config=>response(config,200,{totalSubmitted:0,totalWithFeedback:0,days:[]});
+ await act(async()=>historyButton('Retry').click());await waitFor(()=>!!statisticsSection().querySelector('table'));
+ assert.deepEqual([...statisticsSection().querySelectorAll('dl dd')].map(el=>el.textContent),['0','0','—']);assert.equal(statisticsSection().querySelectorAll('table tbody tr').length,7);
+});
+test('statistics integration scopes one query per detail and no queries for list rows',async()=>{
+ role='CLINICIAN';auth=authenticated();
+ managementTransport=async config=>{
+   if(config.url.endsWith('/models/'+modelId))return response(config,200,modelFixture());
+   if(config.url.endsWith('/versions/'+versionId))return response(config,200,{...editorFixture(),status:'READY'});
+   if(config.url==='/calculators')return response(config,200,{items:[],total:0,page:1,pageSize:10,totalPages:0,counts:{all:0,published:0,unpublished:0}});
+   return response(config,200,detailFixture());
+ };
+ await mount('/calculators-management');await waitFor(()=>pageText()==='Calculators management');assert.equal(statsRequests.length,0);
+ await navigate('/calculators-management/'+calculatorId);await waitFor(()=>pageText()==='Clinical score');assert.equal(statsRequests.length,0);assert.equal(statisticsSection(),null);await clickTab('Statistics');await waitFor(()=>statsRequests.length===1);assert.equal(statsRequests[0].params.calculatorId,calculatorId);
+ await navigate('/calculators-management/'+calculatorId+'/versions/'+versionId);await waitFor(()=>pageText().startsWith('Questionnaire v'));assert.equal(statsRequests.length,1);assert.equal(statisticsSection(),null);await clickTab('Statistics');await waitFor(()=>statsRequests.length===2);assert.equal(statsRequests[1].params.calculatorVersionId,versionId);assert.equal(statsRequests[1].params.calculatorId,calculatorId);
+ await navigate('/calculators-management/'+calculatorId+'/versions/'+versionId+'/models/'+modelId);await waitFor(()=>pageText().startsWith('Model v'));assert.equal(statsRequests.length,2);assert.equal(statisticsSection(),null);await clickTab('Statistics');await waitFor(()=>statsRequests.length===3);assert.equal(statsRequests[2].params.modelVersionId,modelId);
+ await navigate('/assessments');await waitFor(()=>pageText()==='Assessment history');assert.equal(statsRequests.length,3);
+});
+for(const state of ['anonymous','PUBLIC'])test(state+' cannot query clinician-only statistics',async()=>{
+ role=state==='anonymous'?'PUBLIC':state;if(state==='PUBLIC')auth=authenticated();await mount('/statistics-test');await act(async()=>{});assert.equal(statsRequests.length,0);
+});
+
+function statisticsManagement(config) {
+ if(config.url.endsWith('/models/'+modelId))return response(config,200,modelFixture());
+ if(config.url.endsWith('/versions/'+versionId))return response(config,200,{...editorFixture(),status:'READY',modelVersions:[modelFixture(),{...modelFixture(),id:calculatorId,version:9,status:'DRAFT'}]});
+ return response(config,200,{...detailFixture(),versions:[versionFixture(),{...versionFixture(),id:modelId,version:9,status:'DRAFT'}]});
+}
+test('calculator statistics history locks scope/week, permits Ready questionnaire/model filters and paginates independently',async()=>{
+ role='CLINICIAN';auth=authenticated();managementTransport=async config=>statisticsManagement(config);
+ historyTransport=async config=>response(config,200,{items:[historyItem()],total:31,page:config.params.page,pageSize:config.params.pageSize,totalPages:Math.ceil(31/config.params.pageSize)});
+ await mount('/calculators-management/'+calculatorId);await waitFor(()=>pageText()==='Clinical score');await clickTab('Statistics');await waitFor(()=>historyRequests.length===1);
+ const start=mondayOfWeek();assert.deepEqual(JSON.parse(JSON.stringify(historyRequests[0].params)),{calculatorId,from:start,to:shiftDate(start,6),page:1,pageSize:10,sortBy:'createdAt',sortDirection:'desc'});
+ await openHistoryFilters();assert.equal(document.querySelector('#assessment-filter-calculator'),null);assert.equal(document.querySelector('#assessment-filter-from'),null);assert.equal(document.querySelector('#assessment-filter-to'),null);
+ assert.ok(document.querySelector('#assessment-filter-questionnaire'));assert.ok(document.querySelector('#assessment-filter-model'));
+ await selectOption('assessment-filter-questionnaire','v1');await waitFor(()=>!document.querySelector('#assessment-filter-model').disabled);await selectOption('assessment-filter-model','v1');
+ await act(async()=>filterButton('Apply').click());await waitFor(()=>historyRequests.at(-1).params.modelVersionId===modelId);
+ assert.equal(historyRequests.at(-1).params.calculatorVersionId,versionId);assert.equal(statsRequests.length,1,'table filters do not change chart scope');await waitFor(()=>!container.querySelector('[aria-label="Next page"]').disabled);
+ await act(async()=>container.querySelector('[aria-label="Next page"]').click());await waitFor(()=>historyRequests.at(-1).params.page===2);
+ await act(async()=>weekButton('Previous week').click());await waitFor(()=>historyRequests.at(-1).params.from===shiftDate(start,-7));assert.equal(historyRequests.at(-1).params.page,1);assert.equal(historyRequests.at(-1).params.modelVersionId,modelId);
+ await act(async()=>historyButton('Clear filters').click());await waitFor(()=>historyRequests.at(-1).params.modelVersionId===undefined);
+ assert.equal(historyRequests.at(-1).params.calculatorId,calculatorId);assert.equal(historyRequests.at(-1).params.from,shiftDate(start,-7));assert.equal(historyRequests.at(-1).params.to,shiftDate(start,-1));
+ assert.equal(managementRequests.some(r=>r.url==='/calculators'),false,'locked calculator never fetches global options');
+});
+test('questionnaire statistics history exposes only scoped models and reset cannot remove fixed context',async()=>{
+ role='CLINICIAN';auth=authenticated();managementTransport=async config=>statisticsManagement(config);
+ await mount('/calculators-management/'+calculatorId+'/versions/'+versionId);await waitFor(()=>pageText().startsWith('Questionnaire v'));await clickTab('Statistics');await waitFor(()=>historyRequests.length===1);
+ await openHistoryFilters();for(const field of ['calculator','questionnaire','from','to'])assert.equal(document.querySelector('#assessment-filter-'+field),null);
+ await waitFor(()=>!document.querySelector('#assessment-filter-model').disabled);await selectOption('assessment-filter-model','v1');await act(async()=>filterButton('Apply').click());await waitFor(()=>historyRequests.at(-1).params.modelVersionId===modelId);
+ await openHistoryFilters();await act(async()=>filterButton('Reset').click());await act(async()=>filterButton('Apply').click());await waitFor(()=>historyRequests.at(-1).params.modelVersionId===undefined);
+ assert.equal(historyRequests.at(-1).params.calculatorVersionId,versionId);assert.equal(historyRequests.at(-1).params.calculatorId,calculatorId);assert.equal(historyRequests.at(-1).params.from,mondayOfWeek());
+});
+test('model statistics history hides all scope/date controls and preserves them when filtering feedback',async()=>{
+ role='CLINICIAN';auth=authenticated();managementTransport=async config=>statisticsManagement(config);
+ await mount('/calculators-management/'+calculatorId+'/versions/'+versionId+'/models/'+modelId);await waitFor(()=>pageText().startsWith('Model v'));await clickTab('Statistics');await waitFor(()=>historyRequests.length===1);
+ await openHistoryFilters();for(const field of ['calculator','questionnaire','model','from','to'])assert.equal(document.querySelector('#assessment-filter-'+field),null);
+ await selectOption('assessment-filter-feedback','Without feedback');await act(async()=>filterButton('Apply').click());await waitFor(()=>historyRequests.at(-1).params.hasFeedback==='false');
+ await act(async()=>historyButton('Clear filters').click());await waitFor(()=>historyRequests.at(-1).params.hasFeedback===undefined);
+ assert.equal(historyRequests.at(-1).params.calculatorId,calculatorId);assert.equal(historyRequests.at(-1).params.calculatorVersionId,versionId);assert.equal(historyRequests.at(-1).params.modelVersionId,modelId);assert.equal(historyRequests.at(-1).params.from,mondayOfWeek());
+});
 test('history uses calculator table conventions, original version links and no search',async()=>{
  historyTransport=async config=>response(config,200,{items:[historyItem(),{...historyItem(modelId,true),user:{id:modelId,name:'Test submitter'}}],total:2,page:config.params.page,pageSize:config.params.pageSize,totalPages:1});
  await openHistory();
@@ -1998,8 +2100,8 @@ test('history uses calculator table conventions, original version links and no s
  assert.equal(historyRequests[0].params.search,undefined);assert.equal(historyRequests[0].params.sortBy,'createdAt');assert.equal(historyRequests[0].params.sortDirection,'desc');
  assert.equal(container.querySelector('thead').classList.contains('bg-muted/40'),true);
  assert.ok(container.querySelector(`a[href="/assessments/${calculatorId}"]`));assert.ok(container.querySelector(`a[href="/calculators-management/${calculatorId}/versions/${versionId}/models/${modelId}"]`));
- assert.equal(container.querySelectorAll('th')[4].textContent,'Submitted by');assert.equal(container.querySelectorAll('tbody tr')[0].children[4].textContent.trim(),'');assert.equal(container.querySelectorAll('tbody tr')[1].children[4].textContent.trim(),'Test submitter');assert.equal(container.querySelectorAll('tbody tr')[1].children[4].querySelector('span').title,modelId);
- assert.match(container.textContent,/68.5%/);assert.equal(historyButton('Without feedback'),undefined);assert.equal(container.querySelectorAll('tbody tr')[0].lastElementChild.textContent.trim(),'');assert.equal(container.querySelectorAll('tbody tr')[1].lastElementChild.textContent.trim(),'3');assert.deepEqual([...container.querySelectorAll('th')].slice(0,2).map(c=>c.textContent),['ID','Assessment']);
+ assert.equal(container.querySelectorAll('table:not(.sr-only) th')[4].textContent,'Submitted by');assert.equal(container.querySelectorAll('tbody tr')[0].children[4].textContent.trim(),'');assert.equal(container.querySelectorAll('tbody tr')[1].children[4].textContent.trim(),'Test submitter');assert.equal(container.querySelectorAll('tbody tr')[1].children[4].querySelector('span').title,modelId);
+ assert.match(container.textContent,/68.5%/);assert.equal(historyButton('Without feedback'),undefined);assert.equal(container.querySelectorAll('tbody tr')[0].lastElementChild.textContent.trim(),'');assert.equal(container.querySelectorAll('tbody tr')[1].lastElementChild.textContent.trim(),'3');assert.deepEqual([...container.querySelectorAll('table:not(.sr-only) th')].slice(0,2).map(c=>c.textContent),['ID','Assessment']);
  assert.match(container.textContent,/1–2 of 2 assessments/);assert.equal(managementRequests.length,0,'filter options load only when opened');
 });
 test('history sends server pagination, both numeric/date sort directions and false feedback, resetting page',async()=>{

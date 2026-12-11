@@ -1,4 +1,5 @@
 import { QuestionnaireModels } from '@/components/calculators/questionnaire-models';
+import { AssessmentStatistics } from '@/components/assessments/assessment-statistics';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Copy, Pencil } from 'lucide-react';
 import { toast } from 'sonner';
@@ -109,8 +110,12 @@ export function QuestionnaireVersionPage() {
           </Button>
         </div>
       ) : questionnaire && calculator ? (
-        <Tabs key={questionnaire.id} defaultValue="overview" className="gap-6">
-          <div className="border-b">
+        <Tabs
+          key={questionnaire.id}
+          defaultValue="overview"
+          className="min-w-0 gap-6"
+        >
+          <div className="min-w-0 overflow-x-auto border-b">
             <TabsList
               variant="line"
               className="gap-2 p-0 group-data-horizontal/tabs:h-12"
@@ -124,6 +129,14 @@ export function QuestionnaireVersionPage() {
                   {tab}
                 </TabsTrigger>
               ))}
+              {questionnaire.status === 'READY' && (
+                <TabsTrigger
+                  value="statistics"
+                  className="h-12 flex-none rounded-none px-3"
+                >
+                  Statistics
+                </TabsTrigger>
+              )}
             </TabsList>
           </div>
           <TabsContent value="overview" keepMounted className="space-y-8">
@@ -177,7 +190,13 @@ export function QuestionnaireVersionPage() {
                 <div className="space-y-2">
                   <dt className="text-muted-foreground">Status</dt>
                   <dd>
-                    <Badge variant={questionnaire.status === 'READY' ? 'success' : 'secondary'}>
+                    <Badge
+                      variant={
+                        questionnaire.status === 'READY'
+                          ? 'success'
+                          : 'secondary'
+                      }
+                    >
                       {questionnaire.status === 'READY' ? 'Ready' : 'Draft'}
                     </Badge>
                   </dd>
@@ -309,6 +328,14 @@ export function QuestionnaireVersionPage() {
               questionnaire={questionnaire}
             />
           </TabsContent>
+          {questionnaire.status === 'READY' && (
+            <TabsContent value="statistics" className="min-w-0 max-w-full">
+              <AssessmentStatistics
+                calculatorId={calculator.id}
+                calculatorVersionId={questionnaire.id}
+              />
+            </TabsContent>
+          )}
         </Tabs>
       ) : (
         <p role="status" className="text-sm text-muted-foreground">

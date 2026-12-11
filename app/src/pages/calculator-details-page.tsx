@@ -6,6 +6,7 @@ import { CalculatorBreadcrumbs } from '@/components/calculators/calculator-bread
 import { CalculatorNameForm } from '@/components/calculators/calculator-name-form';
 import { CalculatorPublicationForm } from '@/components/calculators/calculator-publication-form';
 import { QuestionnaireTable } from '@/components/calculators/questionnaire-table';
+import { AssessmentStatistics } from '@/components/assessments/assessment-statistics';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
@@ -58,8 +59,12 @@ export function CalculatorDetailsPage() {
           </Button>
         </div>
       ) : calculator ? (
-        <Tabs key={calculator.id} defaultValue="overview" className="gap-4">
-          <div className="border-b">
+        <Tabs
+          key={calculator.id}
+          defaultValue="overview"
+          className="min-w-0 gap-4"
+        >
+          <div className="min-w-0 overflow-x-auto border-b">
             <TabsList
               variant="line"
               className="gap-2 p-0 group-data-horizontal/tabs:h-12"
@@ -76,6 +81,12 @@ export function CalculatorDetailsPage() {
               >
                 Questionnaire
               </TabsTrigger>
+              <TabsTrigger
+                value="statistics"
+                className="h-12 flex-none rounded-none px-3"
+              >
+                Statistics
+              </TabsTrigger>
             </TabsList>
           </div>
           <TabsContent value="overview" keepMounted className="space-y-4">
@@ -84,6 +95,9 @@ export function CalculatorDetailsPage() {
           </TabsContent>
           <TabsContent value="questionnaire" keepMounted>
             <QuestionnaireTable calculator={calculator} />
+          </TabsContent>
+          <TabsContent value="statistics" className="min-w-0 max-w-full">
+            <AssessmentStatistics calculatorId={calculator.id} />
           </TabsContent>
         </Tabs>
       ) : (

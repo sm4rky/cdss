@@ -118,6 +118,7 @@ export function useAssessmentStats(query: AssessmentStatsQuery = {}) {
     queryFn: ({ signal }) =>
       api.getAssessmentStats(a.token ?? '', query, signal),
     enabled: a.clinician,
+    staleTime: 60_000,
     retry: false,
   });
 }
