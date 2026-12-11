@@ -18,10 +18,8 @@ import { assessmentResultSchema } from '@/schemas/assessment.schema';
 import { useAssessmentWorkflow } from '@/stores/assessment-workflow';
 import type { ApplicationRouteContext } from '@/types/auth';
 import { AssessmentResultSummary } from '@/components/assessments/assessment-result-summary';
-import {
-  ClinicalFeedbackSection,
-  FeedbackSignIn,
-} from '@/components/assessments/clinical-feedback-section';
+import { ClinicalFeedbackSection } from '@/components/assessments/clinical-feedback-section';
+import { FeedbackSignIn } from '@/components/assessments/feedback-sign-in';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 function UnavailableResult({ message }: { message: string }) {

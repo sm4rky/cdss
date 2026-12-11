@@ -107,7 +107,6 @@ export function AssessmentHistoryTable({
       >
         <TableHeader className="bg-muted/40">
           <TableRow>
-            <TableHead>ID</TableHead>
             <TableHead className="w-[24%]">Assessment</TableHead>
             <TableHead>Questionnaire</TableHead>
             <TableHead>Model</TableHead>
@@ -155,12 +154,6 @@ export function AssessmentHistoryTable({
               const base = `/calculators-management/${v.calculator.id}/versions/${v.id}`;
               return (
                 <TableRow key={item.id}>
-                  <TableCell
-                    className="py-5 font-mono text-xs text-muted-foreground"
-                    title={item.id}
-                  >
-                    {item.id.slice(0, 8)}
-                  </TableCell>
                   <TableCell className="py-5">
                     <Link
                       className="font-medium text-primary hover:underline"
@@ -210,7 +203,7 @@ export function AssessmentHistoryTable({
           {(error || !data?.items.length) && (
             <TableRow>
               <TableCell
-                colSpan={9}
+                colSpan={8}
                 className="h-40 whitespace-normal text-center text-muted-foreground"
               >
                 {history.isPending ? (

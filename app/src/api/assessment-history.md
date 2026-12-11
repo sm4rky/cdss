@@ -38,4 +38,4 @@ Scores retain the server value and use at most one decimal for table display.
 History cases in `routing.test.mjs` cover transport parameters, cascading options,
 pagination, browser Back, cancel/reset, invalid URLs, errors and empty pages.
 
-The ID and Assessment columns are separate. Feedback displays the server feedbackCount; zero leaves the cell empty. The Filter popover applies feedback together with other draft filters.
+The assessment ID column is omitted. Feedback displays the server feedbackCount; zero leaves the cell empty. The Filter popover applies feedback together with other draft filters.

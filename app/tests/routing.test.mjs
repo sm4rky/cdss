@@ -92,7 +92,7 @@ const clinicianRoutes = [
     'Model not found',
   ],
   ['/assessments', 'Assessment history'],
-  ['/assessments/a1', 'Assessment details'],
+  ['/assessments/a1', 'Assessment not found'],
   ['/training', 'Training runs'],
   ['/training/new', 'Training configuration'],
   ['/training/t1', 'Training run details'],
@@ -1933,28 +1933,14 @@ test('clinician refresh retrieves persisted result and own feedback using origin
  assert.equal(resultRequests.filter(r=>r.method==='get').length,1);
  assert.equal(resultRequests.some(r=>r.method==='post'),false);
 });
-test('feedback creates once, displays persisted own decision, supports edit and cancels without writes',async()=>{
- const detail=resultDetail();await openResult('CLINICIAN',{detail});
- await waitFor(()=>!!feedbackSection().querySelector('[role="radiogroup"]'));
- let finish;
- resultTransport=config=>config.method==='put'?new Promise(resolve=>{finish=()=>{detail.myFeedback={id:modelId,assessmentId:calculatorId,reviewerId:'b47cb33a-d888-4aa0-a34a-f452ef990e48',decisionOptionId:JSON.parse(config.data).decisionOptionId,createdAt:audit.createdAt,updatedAt:audit.updatedAt};resolve(response(config,200,detail.myFeedback));};}):Promise.resolve(response(config,200,detail));
- await act(async()=>[...feedbackSection().querySelectorAll('label')].find(row=>row.textContent==='Independent decision').click());
- const submit=feedbackButton('Submit feedback');await act(async()=>{submit.click();submit.click();});await waitFor(()=>!!finish);
- await waitFor(()=>!!feedbackButton('Saving...'));
- assert.equal(resultRequests.filter(r=>r.method==='put').length,1);assert.equal(feedbackButton('Saving...').disabled,true);
- await act(async()=>finish());await waitFor(()=>feedbackSection().textContent.includes('Feedback submitted'));
- assert.match(container.textContent,/68.5%/);assert.match(container.textContent,/Calculated original decision/);
- await act(async()=>feedbackButton('Edit feedback').click());
- assert.ok([...feedbackSection().querySelectorAll('label')].find(row=>row.textContent==='Independent decision').querySelector('[data-checked]'));
- await act(async()=>[...feedbackSection().querySelectorAll('label')].find(row=>row.textContent==='Calculated original decision').click());
- await act(async()=>feedbackButton('Cancel').click());
- assert.match(feedbackSection().textContent,/Independent decision/);assert.equal(resultRequests.filter(r=>r.method==='put').length,1);
- await act(async()=>feedbackButton('Edit feedback').click());
- await act(async()=>[...feedbackSection().querySelectorAll('label')].find(row=>row.textContent==='Calculated original decision').click());
- await act(async()=>feedbackButton('Save changes').click());await waitFor(()=>!!finish && resultRequests.filter(r=>r.method==='put').length===2);
- await act(async()=>finish());await waitFor(()=>feedbackSection().textContent.includes('Feedback submitted') && feedbackSection().textContent.includes('Calculated original decision'));
- assert.match(feedbackSection().textContent,/Calculated original decision/);
- assert.equal(resultRequests.some(r=>r.method==='delete'),false);
+test('feedback stays editable after create and update, with saved selection and no edit gate',async()=>{
+ const detail=resultDetail();await openResult('CLINICIAN',{detail});await waitFor(()=>!!feedbackSection().querySelector('[role="radiogroup"]'));
+ let finish;resultTransport=config=>config.method==='put'?new Promise(resolve=>{finish=()=>{detail.myFeedback={id:modelId,assessmentId:calculatorId,reviewerId:calculatorId,decisionOptionId:JSON.parse(config.data).decisionOptionId,createdAt:audit.createdAt,updatedAt:audit.updatedAt};resolve(response(config,200,detail.myFeedback));};}):Promise.resolve(response(config,200,detail));
+ await act(async()=>[...feedbackSection().querySelectorAll('label')].find(row=>row.textContent==='Independent decision').click());const submit=feedbackButton('Submit feedback');await act(async()=>{submit.click();submit.click();});await waitFor(()=>!!finish&&!!feedbackButton('Saving...'));
+ assert.equal(resultRequests.filter(r=>r.method==='put').length,1);await act(async()=>finish());await waitFor(()=>!!feedbackButton('Save changes')&&feedbackButton('Save changes').disabled);
+ assert.ok([...feedbackSection().querySelectorAll('label')].find(row=>row.textContent==='Independent decision').querySelector('[data-checked]'));assert.equal(feedbackButton('Edit feedback'),undefined);assert.equal(feedbackButton('Cancel'),undefined);assert.equal(feedbackSection().textContent.includes('Feedback submitted'),false);
+ await act(async()=>[...feedbackSection().querySelectorAll('label')].find(row=>row.textContent==='Calculated original decision').click());assert.equal(feedbackButton('Save changes').disabled,false);await act(async()=>feedbackButton('Save changes').click());await waitFor(()=>resultRequests.filter(r=>r.method==='put').length===2);await act(async()=>finish());await waitFor(()=>!!feedbackButton('Save changes')&&feedbackButton('Save changes').disabled);
+ assert.ok([...feedbackSection().querySelectorAll('label')].find(row=>row.textContent==='Calculated original decision').querySelector('[data-checked]'));assert.equal(resultRequests.some(r=>r.method==='delete'),false);
 });
 test('feedback retrieval errors keep result visible and retry does not assume missing own feedback',async()=>{
  await openResult('CLINICIAN');await waitFor(()=>!!feedbackSection().querySelector('[role="radiogroup"]'));
@@ -1965,7 +1951,7 @@ test('feedback retrieval errors keep result visible and retry does not assume mi
  assert.equal(container.textContent.includes('Internal private feedback error'),false);
  const detail=resultDetail();detail.myFeedback={id:modelId,assessmentId:calculatorId,reviewerId:'b47cb33a-d888-4aa0-a34a-f452ef990e48',decisionOptionId:modelId,createdAt:audit.createdAt,updatedAt:audit.updatedAt};
  resultTransport=async config=>response(config,200,detail);
- await act(async()=>feedbackButton('Retry feedback').click());await waitFor(()=>feedbackSection().textContent.includes('Feedback submitted'));
+ await act(async()=>feedbackButton('Retry feedback').click());await waitFor(()=>!!feedbackButton('Save changes') && feedbackButton('Save changes').disabled);
 });
 test('failed feedback preserves the selection and switching accounts never exposes the previous feedback',async()=>{
  const detail=resultDetail();await openResult('CLINICIAN',{detail});await waitFor(()=>!!feedbackSection().querySelector('[role="radiogroup"]'));
@@ -2100,8 +2086,8 @@ test('history uses calculator table conventions, original version links and no s
  assert.equal(historyRequests[0].params.search,undefined);assert.equal(historyRequests[0].params.sortBy,'createdAt');assert.equal(historyRequests[0].params.sortDirection,'desc');
  assert.equal(container.querySelector('thead').classList.contains('bg-muted/40'),true);
  assert.ok(container.querySelector(`a[href="/assessments/${calculatorId}"]`));assert.ok(container.querySelector(`a[href="/calculators-management/${calculatorId}/versions/${versionId}/models/${modelId}"]`));
- assert.equal(container.querySelectorAll('table:not(.sr-only) th')[4].textContent,'Submitted by');assert.equal(container.querySelectorAll('tbody tr')[0].children[4].textContent.trim(),'');assert.equal(container.querySelectorAll('tbody tr')[1].children[4].textContent.trim(),'Test submitter');assert.equal(container.querySelectorAll('tbody tr')[1].children[4].querySelector('span').title,modelId);
- assert.match(container.textContent,/68.5%/);assert.equal(historyButton('Without feedback'),undefined);assert.equal(container.querySelectorAll('tbody tr')[0].lastElementChild.textContent.trim(),'');assert.equal(container.querySelectorAll('tbody tr')[1].lastElementChild.textContent.trim(),'3');assert.deepEqual([...container.querySelectorAll('table:not(.sr-only) th')].slice(0,2).map(c=>c.textContent),['ID','Assessment']);
+ assert.equal(container.querySelectorAll('table:not(.sr-only) th')[3].textContent,'Submitted by');assert.equal(container.querySelectorAll('tbody tr')[0].children[3].textContent.trim(),'');assert.equal(container.querySelectorAll('tbody tr')[1].children[3].textContent.trim(),'Test submitter');assert.equal(container.querySelectorAll('tbody tr')[1].children[3].querySelector('span').title,modelId);
+ assert.match(container.textContent,/68.5%/);assert.equal(historyButton('Without feedback'),undefined);assert.equal(container.querySelectorAll('tbody tr')[0].lastElementChild.textContent.trim(),'');assert.equal(container.querySelectorAll('tbody tr')[1].lastElementChild.textContent.trim(),'3');assert.deepEqual([...container.querySelectorAll('table:not(.sr-only) th')].slice(0,2).map(c=>c.textContent),['Assessment','Questionnaire']);
  assert.match(container.textContent,/1–2 of 2 assessments/);assert.equal(managementRequests.length,0,'filter options load only when opened');
 });
 test('history sends server pagination, both numeric/date sort directions and false feedback, resetting page',async()=>{
@@ -2158,4 +2144,45 @@ test('history handles loading, request failure, retry, empty filters and out-of-
  await openHistoryFilters();await selectOption('assessment-filter-feedback','With feedback');await act(async()=>filterButton('Apply').click());await waitFor(()=>container.textContent.includes('No assessments match these filters'));
  historyTransport=async config=>response(config,200,{items:[],total:1,page:config.params.page,pageSize:10,totalPages:1});await navigate('/assessments?page=5');await waitFor(()=>container.textContent.includes('This page is no longer available'));
  await act(async()=>historyButton('Go to last page').click());await waitFor(()=>new URLSearchParams(router.state.location.search).get('page')==='1');
+});
+
+async function openAssessmentDetail(detail=resultDetail()) {
+ role='CLINICIAN';auth=authenticated();resultTransport=async config=>response(config,200,detail);await mount('/assessments/'+calculatorId);await waitFor(()=>!!container.querySelector('[aria-label="Calculated result"]'));
+}
+test('assessment details show stored exact result, submitter and original version links without recalculating',async()=>{
+ const detail=resultDetail();detail.score='49.9999';detail.user={id:modelId,name:'Test submitter'};await openAssessmentDetail(detail);
+ assert.equal(pageText(),'Assessment details');assert.equal(container.textContent.includes(calculatorId),false);assert.match(container.textContent,/49.9999%/);assert.match(container.textContent,/Calculated original decision/);assert.match(container.textContent,/Test submitter/);
+ assert.ok(container.querySelector('a[href="/assessments"]'));assert.ok(container.querySelector('a[href="/calculators-management/'+calculatorId+'/versions/'+versionId+'/models/'+modelId+'"]'));
+ assert.deepEqual([...container.querySelectorAll('[role="tab"]')].map(tab=>tab.textContent),['Overview','Answers','Feedback']);assert.equal(feedbackSection(),null);
+ assert.equal(resultRequests.length,1);assert.equal(managementRequests.length,0);assert.equal(questionnaireRequests.length,0);assert.equal(resultRequests[0].method,'get');
+});
+test('assessment answers preserve false, original question/option order, skipped and intentionally empty selections',async()=>{
+ const detail=resultDetail();detail.answers=[{questionId:modelId,value:[modelId,versionId]},{questionId:versionId,value:calculatorId},{questionId:calculatorId,value:false}];
+ await openAssessmentDetail(detail);await clickTab('Answers');let rows=[...container.querySelectorAll('[aria-label="Submitted answers"] > ol > li')];
+ assert.match(rows[0].textContent,/Has the patient had a fever/);assert.equal(rows[0].querySelector('dd').textContent,'No');assert.equal(rows[1].querySelector('dd').textContent,'First single option');assert.deepEqual([...rows[2].querySelectorAll('li')].map(el=>el.textContent),['First multi option','Second multi option']);
+ detail.answers=[{questionId:modelId,value:[]}];await act(async()=>client.invalidateQueries({queryKey:assessmentKeys.detail('verified-sub',calculatorId)}));await waitFor(()=>container.textContent.includes('None selected'));rows=[...container.querySelectorAll('[aria-label="Submitted answers"] > ol > li')];assert.equal(rows[0].querySelector('dd').textContent,'Not answered');assert.equal(rows[1].querySelector('dd').textContent,'Not answered');assert.equal(rows[2].querySelector('dd').textContent,'None selected');
+ await clickTab('Overview');const submittedBy=[...container.querySelectorAll('dt')].find(el=>el.textContent==='Submitted by');assert.equal(submittedBy.nextElementSibling.textContent,'');assert.equal(container.textContent.includes('Anonymous'),false);
+});
+test('assessment details reuse own feedback upsert and show aggregate counts without reviewer fabrication',async()=>{
+ const detail=resultDetail();await openAssessmentDetail(detail);await clickTab('Feedback');assert.match(container.querySelector('[aria-labelledby="feedback-summary-heading"]').textContent,/99/);assert.deepEqual([...container.querySelectorAll('[aria-label="Feedback by decision"] tbody tr td:last-child')].map(el=>el.textContent),['99','0']);
+ resultTransport=async config=>{
+  if(config.method==='put') {detail.myFeedback={id:modelId,assessmentId:calculatorId,reviewerId:calculatorId,decisionOptionId:JSON.parse(config.data).decisionOptionId,createdAt:audit.createdAt,updatedAt:audit.updatedAt};return response(config,200,detail.myFeedback);}
+  return response(config,200,detail);
+ };
+ await act(async()=>[...feedbackSection().querySelectorAll('label')].find(el=>el.textContent==='Independent decision').click());await act(async()=>feedbackButton('Submit feedback').click());await waitFor(()=>!!feedbackButton('Save changes') && feedbackButton('Save changes').disabled);
+ assert.equal(resultRequests.filter(r=>r.method==='put').length,1);assert.match(feedbackSection().textContent,/Independent decision/);await clickTab('Overview');assert.match(container.textContent,/Calculated original decision/);assert.equal([...container.querySelectorAll('dt')].find(el=>el.textContent==='Your feedback').nextElementSibling.textContent,'Independent decision');assert.equal(resultRequests.some(r=>r.method==='delete'||r.method==='post'),false);
+});
+for(const status of [401,403,404,503])test('assessment details handle '+status+' safely and retry only transient reads',async()=>{
+ role='CLINICIAN';auth=authenticated();resultTransport=async config=>response(config,status,{message:'Private internals'});await mount('/assessments/'+calculatorId);await waitFor(()=>!!container.querySelector('[role="alert"]'));assert.equal(container.textContent.includes('Private internals'),false);assert.equal(container.querySelector('[role="tablist"]'),null);
+ const retry=historyButton('Try again');assert.equal(!!retry,status===503);if(retry){resultTransport=async config=>response(config,200,resultDetail());await act(async()=>retry.click());await waitFor(()=>!!container.querySelector('[aria-label="Calculated result"]'));}
+});
+test('invalid assessment details IDs never query and pending details show skeletons',async()=>{
+ role='CLINICIAN';auth=authenticated();await mount('/assessments/not-a-uuid');await waitFor(()=>pageText()==='Assessment not found');assert.equal(resultRequests.length,0);
+ let finish;resultTransport=config=>new Promise(resolve=>{finish=()=>resolve(response(config,200,resultDetail()));});await navigate('/assessments/'+calculatorId);await waitFor(()=>!!finish);assert.ok(container.querySelector('[aria-label="Loading assessment"] [data-slot="skeleton"]'));await act(async()=>finish());await waitFor(()=>!!container.querySelector('[aria-label="Calculated result"]'));
+});
+
+test('feedback tab puts Your feedback first and displays all decision summary rows without pagination',async()=>{
+ const detail=resultDetail();detail.modelVersion.calculatorVersion.decisionOptions=Array.from({length:13},(_,i)=>({id:'00000000-0000-4000-8000-'+String(i+1).padStart(12,'0'),label:'Decision '+(i+1),position:i+1}));detail.feedbackSummary=detail.modelVersion.calculatorVersion.decisionOptions.map((option,i)=>({decisionOptionId:option.id,count:i+1}));await openAssessmentDetail(detail);await clickTab('Feedback');
+ const panel=container.querySelector('[role="tabpanel"]:not([hidden])');assert.deepEqual([...panel.querySelectorAll('h2')].map(el=>el.textContent.trim().split(/\s{2,}/)[0]).map(text=>text.replace(/\s*91$/,'')),['Your feedback','Feedback summary']);assert.match(panel.textContent,/help improve future calculation models/);
+ const summary=container.querySelector('[aria-labelledby="feedback-summary-heading"]');assert.equal(summary.querySelectorAll('tbody tr').length,13);assert.equal(summary.querySelector('button'),null);assert.equal(summary.querySelector('[role="combobox"]'),null);assert.equal(summary.querySelectorAll('tbody tr')[12].querySelector('td').textContent,'Decision 13');
 });
