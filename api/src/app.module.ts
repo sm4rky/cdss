@@ -5,6 +5,7 @@ import { PrismaModule } from '@/prisma/prisma.module';
 import { AuthModule } from '@/auth/auth.module';
 import { CalculatorsModule } from '@/calculators/calculators.module';
 import { RabbitmqModule } from '@/rabbitmq/rabbitmq.module';
+import { TrainingModule } from '@/training/training.module';
 
 @Module({
   imports: [
@@ -16,6 +17,7 @@ import { RabbitmqModule } from '@/rabbitmq/rabbitmq.module';
     CalculatorsModule,
     AssessmentsModule,
     RabbitmqModule,
+    TrainingModule,
   ],
 })
 export class AppModule {}

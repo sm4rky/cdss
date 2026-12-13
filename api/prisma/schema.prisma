@@ -59,6 +59,7 @@ enum TrainingStatus {
 
 enum TrainingSplit {
   TRAIN
+  VALIDATION
   TEST
 
   @@map("training_split")
@@ -294,6 +295,7 @@ model TrainingRun {
   stage              String?
   config             Json             @db.JsonB
   datasetFrozenAt    DateTime?        @map("dataset_frozen_at") @db.Timestamptz(3)
+  datasetSnapshot    Json?            @map("dataset_snapshot") @db.JsonB
   proposedFormula    Json?            @map("proposed_formula") @db.JsonB
   report             Json?            @db.JsonB
   errorCode          String?          @map("error_code")
