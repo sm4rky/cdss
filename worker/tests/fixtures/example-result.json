@@ -1,0 +1,451 @@
+{
+  "proposedFormula": {
+    "questionRules": [
+      {
+        "questionId": "00000000-0000-4000-8000-000000000001",
+        "weight": "20.26",
+        "scoringMethod": "YES_NO",
+        "optionRules": []
+      },
+      {
+        "questionId": "00000000-0000-4000-8000-000000000002",
+        "weight": "39.26",
+        "scoringMethod": "SINGLE_OPTION",
+        "optionRules": [
+          {
+            "questionOptionId": "00000000-0000-4000-8000-000000000015",
+            "weight": "0.333334"
+          },
+          {
+            "questionOptionId": "00000000-0000-4000-8000-000000000016",
+            "weight": "0.333333"
+          },
+          {
+            "questionOptionId": "00000000-0000-4000-8000-000000000017",
+            "weight": "0.333333"
+          }
+        ]
+      },
+      {
+        "questionId": "00000000-0000-4000-8000-000000000003",
+        "weight": "4.64",
+        "scoringMethod": "SUM_SELECTED",
+        "optionRules": [
+          {
+            "questionOptionId": "00000000-0000-4000-8000-00000000001f",
+            "weight": "0.222187"
+          },
+          {
+            "questionOptionId": "00000000-0000-4000-8000-000000000020",
+            "weight": "0.422187"
+          },
+          {
+            "questionOptionId": "00000000-0000-4000-8000-000000000021",
+            "weight": "0.355626"
+          }
+        ]
+      },
+      {
+        "questionId": "00000000-0000-4000-8000-000000000004",
+        "weight": "35.84",
+        "scoringMethod": "ANY_SELECTED",
+        "optionRules": []
+      }
+    ],
+    "decisionRules": [
+      {
+        "decisionOptionId": "00000000-0000-4000-8000-000000000064",
+        "minScore": "0.0000"
+      },
+      {
+        "decisionOptionId": "00000000-0000-4000-8000-000000000065",
+        "minScore": "43.8962"
+      },
+      {
+        "decisionOptionId": "00000000-0000-4000-8000-000000000066",
+        "minScore": "80.5842"
+      }
+    ]
+  },
+  "report": {
+    "baseModelVersionId": "00000000-0000-4000-8000-0000000001f4",
+    "questionnaireVersionId": "00000000-0000-4000-8000-0000000001f5",
+    "selection": "CANDIDATE_SELECTED",
+    "reason": "Strict validation ordinal error improvement",
+    "selectedPenalty": 1.0,
+    "referenceLabels": "Clinician feedback reference labels; not clinical ground truth",
+    "ordinalDecisionOptionIds": [
+      "00000000-0000-4000-8000-000000000064",
+      "00000000-0000-4000-8000-000000000065",
+      "00000000-0000-4000-8000-000000000066"
+    ],
+    "confusionMatrixAxes": {
+      "rows": "reference",
+      "columns": "prediction",
+      "order": [
+        "00000000-0000-4000-8000-000000000064",
+        "00000000-0000-4000-8000-000000000065",
+        "00000000-0000-4000-8000-000000000066"
+      ]
+    },
+    "sampleCounts": {
+      "TRAIN": {
+        "total": 6,
+        "byDecision": {
+          "00000000-0000-4000-8000-000000000064": 2,
+          "00000000-0000-4000-8000-000000000065": 2,
+          "00000000-0000-4000-8000-000000000066": 2
+        }
+      },
+      "VALIDATION": {
+        "total": 6,
+        "byDecision": {
+          "00000000-0000-4000-8000-000000000064": 2,
+          "00000000-0000-4000-8000-000000000065": 2,
+          "00000000-0000-4000-8000-000000000066": 2
+        }
+      },
+      "TEST": {
+        "total": 6,
+        "byDecision": {
+          "00000000-0000-4000-8000-000000000064": 2,
+          "00000000-0000-4000-8000-000000000065": 2,
+          "00000000-0000-4000-8000-000000000066": 2
+        }
+      }
+    },
+    "baseline": {
+      "TRAIN": {
+        "accuracy": 0.3333333333333333,
+        "meanAbsoluteOrdinalError": 0.6666666666666666,
+        "confusionMatrix": [
+          [
+            2,
+            0,
+            0
+          ],
+          [
+            2,
+            0,
+            0
+          ],
+          [
+            0,
+            2,
+            0
+          ]
+        ]
+      },
+      "VALIDATION": {
+        "accuracy": 0.3333333333333333,
+        "meanAbsoluteOrdinalError": 0.6666666666666666,
+        "confusionMatrix": [
+          [
+            2,
+            0,
+            0
+          ],
+          [
+            2,
+            0,
+            0
+          ],
+          [
+            0,
+            2,
+            0
+          ]
+        ]
+      },
+      "TEST": {
+        "accuracy": 0.3333333333333333,
+        "meanAbsoluteOrdinalError": 0.6666666666666666,
+        "confusionMatrix": [
+          [
+            2,
+            0,
+            0
+          ],
+          [
+            2,
+            0,
+            0
+          ],
+          [
+            0,
+            2,
+            0
+          ]
+        ]
+      }
+    },
+    "selected": {
+      "TRAIN": {
+        "accuracy": 1.0,
+        "meanAbsoluteOrdinalError": 0.0,
+        "confusionMatrix": [
+          [
+            2,
+            0,
+            0
+          ],
+          [
+            0,
+            2,
+            0
+          ],
+          [
+            0,
+            0,
+            2
+          ]
+        ]
+      },
+      "VALIDATION": {
+        "accuracy": 1.0,
+        "meanAbsoluteOrdinalError": 0.0,
+        "confusionMatrix": [
+          [
+            2,
+            0,
+            0
+          ],
+          [
+            0,
+            2,
+            0
+          ],
+          [
+            0,
+            0,
+            2
+          ]
+        ]
+      },
+      "TEST": {
+        "accuracy": 1.0,
+        "meanAbsoluteOrdinalError": 0.0,
+        "confusionMatrix": [
+          [
+            2,
+            0,
+            0
+          ],
+          [
+            0,
+            2,
+            0
+          ],
+          [
+            0,
+            0,
+            2
+          ]
+        ]
+      }
+    },
+    "parameterChanges": [
+      {
+        "questionId": "00000000-0000-4000-8000-000000000001",
+        "parameter": "weight",
+        "before": "10",
+        "after": "20.26"
+      },
+      {
+        "questionId": "00000000-0000-4000-8000-000000000002",
+        "parameter": "weight",
+        "before": "20",
+        "after": "39.26"
+      },
+      {
+        "questionId": "00000000-0000-4000-8000-000000000002",
+        "questionOptionId": "00000000-0000-4000-8000-000000000015",
+        "parameter": "weight",
+        "before": "1",
+        "after": "0.333334"
+      },
+      {
+        "questionId": "00000000-0000-4000-8000-000000000002",
+        "questionOptionId": "00000000-0000-4000-8000-000000000016",
+        "parameter": "weight",
+        "before": "2",
+        "after": "0.333333"
+      },
+      {
+        "questionId": "00000000-0000-4000-8000-000000000002",
+        "questionOptionId": "00000000-0000-4000-8000-000000000017",
+        "parameter": "weight",
+        "before": "2",
+        "after": "0.333333"
+      },
+      {
+        "questionId": "00000000-0000-4000-8000-000000000003",
+        "parameter": "weight",
+        "before": "30",
+        "after": "4.64"
+      },
+      {
+        "questionId": "00000000-0000-4000-8000-000000000003",
+        "questionOptionId": "00000000-0000-4000-8000-00000000001f",
+        "parameter": "weight",
+        "before": "1",
+        "after": "0.222187"
+      },
+      {
+        "questionId": "00000000-0000-4000-8000-000000000003",
+        "questionOptionId": "00000000-0000-4000-8000-000000000020",
+        "parameter": "weight",
+        "before": "2",
+        "after": "0.422187"
+      },
+      {
+        "questionId": "00000000-0000-4000-8000-000000000003",
+        "questionOptionId": "00000000-0000-4000-8000-000000000021",
+        "parameter": "weight",
+        "before": "2",
+        "after": "0.355626"
+      },
+      {
+        "questionId": "00000000-0000-4000-8000-000000000004",
+        "parameter": "weight",
+        "before": "40",
+        "after": "35.84"
+      },
+      {
+        "decisionOptionId": "00000000-0000-4000-8000-000000000064",
+        "parameter": "minScore",
+        "before": "0",
+        "after": "0.0000"
+      },
+      {
+        "decisionOptionId": "00000000-0000-4000-8000-000000000065",
+        "parameter": "minScore",
+        "before": "70",
+        "after": "43.8962"
+      },
+      {
+        "decisionOptionId": "00000000-0000-4000-8000-000000000066",
+        "parameter": "minScore",
+        "before": "90",
+        "after": "80.5842"
+      }
+    ],
+    "normalizedMovement": 0.023952098353999998,
+    "singleOptionMaxTies": {
+      "baseline": [
+        {
+          "questionId": "00000000-0000-4000-8000-000000000002",
+          "maxOptionIds": [
+            "00000000-0000-4000-8000-000000000016",
+            "00000000-0000-4000-8000-000000000017"
+          ]
+        }
+      ],
+      "selected": []
+    },
+    "solver": {
+      "method": "SLSQP",
+      "maxIterations": 200,
+      "temperatureScorePoints": 5,
+      "candidates": [
+        {
+          "penalty": 0.01,
+          "success": true,
+          "status": 0,
+          "message": "Optimization terminated successfully",
+          "iterations": 40,
+          "fitLoss": 0.005081569340555354,
+          "valid": true,
+          "validation": {
+            "accuracy": 1.0,
+            "meanAbsoluteOrdinalError": 0.0,
+            "confusionMatrix": [
+              [
+                2,
+                0,
+                0
+              ],
+              [
+                0,
+                2,
+                0
+              ],
+              [
+                0,
+                0,
+                2
+              ]
+            ]
+          },
+          "movement": 0.057570541063000004,
+          "singleOptionMaxTies": []
+        },
+        {
+          "penalty": 0.1,
+          "success": true,
+          "status": 0,
+          "message": "Optimization terminated successfully",
+          "iterations": 34,
+          "fitLoss": 0.010371440482066055,
+          "valid": true,
+          "validation": {
+            "accuracy": 1.0,
+            "meanAbsoluteOrdinalError": 0.0,
+            "confusionMatrix": [
+              [
+                2,
+                0,
+                0
+              ],
+              [
+                0,
+                2,
+                0
+              ],
+              [
+                0,
+                0,
+                2
+              ]
+            ]
+          },
+          "movement": 0.04593410598,
+          "singleOptionMaxTies": []
+        },
+        {
+          "penalty": 1.0,
+          "success": true,
+          "status": 0,
+          "message": "Optimization terminated successfully",
+          "iterations": 33,
+          "fitLoss": 0.03842090643845369,
+          "valid": true,
+          "validation": {
+            "accuracy": 1.0,
+            "meanAbsoluteOrdinalError": 0.0,
+            "confusionMatrix": [
+              [
+                2,
+                0,
+                0
+              ],
+              [
+                0,
+                2,
+                0
+              ],
+              [
+                0,
+                0,
+                2
+              ]
+            ]
+          },
+          "movement": 0.023952098353999998,
+          "singleOptionMaxTies": []
+        }
+      ],
+      "globalOptimalityClaimed": false
+    }
+  }
+}

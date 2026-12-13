@@ -2,7 +2,7 @@
 
 
 
-Python 3.12 background infrastructure for future mathematical optimization. The worker currently connects to RabbitMQ, declares the durable topic exchange, services heartbeats, and waits for job handlers to be added. It creates no queues or consumers and does not read or discard messages. NestJS owns business logic and database access. No training algorithm or HTTP server is implemented.
+Python 3.12 worker with an independent [offline ordinal training core](TRAINING.md). The messaging entry point connects to RabbitMQ, declares the durable topic exchange, services heartbeats, and waits for job handlers to be added. It creates no queues or consumers and does not read or discard messages. NestJS owns business logic and database access. The offline training command requires no broker or HTTP server.
 
 
 
@@ -118,7 +118,7 @@ Python's `messaging.connection.ConnectionManager` owns Pika operations on one th
 
 
 
-Pika provides AMQP connectivity; pydantic-settings/Pydantic load typed environment settings. NumPy, pandas, SciPy, and scikit-learn are installed for future optimization work and are currently unused. pytest and Ruff are development-only tools. NestJS uses amqplib and amqp-connection-manager with its existing configuration, logging, and validation conventions. Both dependency lockfiles are retained.
+Pika provides AMQP connectivity; pydantic-settings/Pydantic load typed environment settings. The offline core uses NumPy and SciPy; pandas and scikit-learn remain available for future work. pytest and Ruff are development-only tools. NestJS uses amqplib and amqp-connection-manager with its existing configuration, logging, and validation conventions. Both dependency lockfiles are retained.
 
 
 
@@ -170,5 +170,5 @@ Check Docker health and ports on connection refusal. Check URL credentials and v
 
 
 
-No frontend, assessment API, training endpoints, SSE, optimization, database migration, or AWS infrastructure is added. Durable business retries, outbox, execution leases, cancellation, and idempotent run claims remain future work. See [implementation notes](../docs/worker-phase1.md) for this cleanup's verification results.
+The offline training core is documented in [TRAINING.md](TRAINING.md). No frontend, assessment API, training endpoints, SSE, database migration, or AWS infrastructure is added. Durable business retries, outbox, execution leases, cancellation, and idempotent run claims remain future work. See [implementation notes](../docs/worker-phase1.md) for the messaging foundation's verification results.
 
