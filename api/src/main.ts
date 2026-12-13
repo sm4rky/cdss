@@ -5,6 +5,7 @@ import {
   NestFastifyApplication,
 } from '@nestjs/platform-fastify';
 import { AppModule } from '@/app.module';
+import { ConfigService } from '@nestjs/config';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestFastifyApplication>(
@@ -24,7 +25,10 @@ async function bootstrap() {
     }),
   );
 
-  await app.listen(3001, '127.0.0.1');
+  await app.listen(
+    3001,
+    app.get(ConfigService).get<string>('API_HOST', '127.0.0.1'),
+  );
 }
 
-bootstrap();
+void bootstrap();

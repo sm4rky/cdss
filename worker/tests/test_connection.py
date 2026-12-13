@@ -1,3 +1,4 @@
+from concurrent.futures import Future
 from unittest.mock import Mock, patch
 
 import pika
@@ -7,7 +8,9 @@ from cdss_worker.messaging.connection import ConnectionManager, connect
 
 
 def settings():
-    return Settings(_env_file=None, rabbitmq_url="amqp://localhost")
+    return Settings(
+        _env_file=None, rabbitmq_url="amqp://localhost", training_worker_token="test-token"
+    )
 
 
 def test_connection_timeouts_and_heartbeat():
@@ -21,7 +24,7 @@ def test_connection_timeouts_and_heartbeat():
     assert parameters.connection_attempts == 1
 
 
-def test_idle_worker_services_heartbeats_and_closes_without_consuming():
+def test_worker_declares_durable_topology_prefetch_and_services_heartbeats():
     manager = ConnectionManager(settings())
     connection = Mock()
     connection.process_data_events.side_effect = lambda **_kwargs: manager.stop()
@@ -31,9 +34,11 @@ def test_idle_worker_services_heartbeats_and_closes_without_consuming():
     channel.exchange_declare.assert_called_once_with(
         exchange="cdss", exchange_type="topic", durable=True
     )
-    channel.queue_declare.assert_not_called()
-    channel.queue_bind.assert_not_called()
-    channel.basic_consume.assert_not_called()
+    assert channel.queue_declare.call_count == 2
+    assert channel.queue_bind.call_count == 2
+    channel.basic_qos.assert_called_once_with(prefetch_count=1)
+    channel.basic_consume.assert_called_once()
+    assert channel.basic_consume.call_args.kwargs["auto_ack"] is False
     connection.process_data_events.assert_called_once_with(time_limit=1)
     channel.close.assert_called_once()
     connection.close.assert_called_once()
@@ -61,3 +66,22 @@ def test_stop_before_start_never_connects():
     with patch("cdss_worker.messaging.connection.connect") as factory:
         manager.run()
     factory.assert_not_called()
+
+
+def test_pending_training_job_does_not_block_amqp_event_pump():
+    manager = ConnectionManager(settings())
+    manager.active = Future()
+    connection = Mock()
+    calls = 0
+
+    def heartbeat(**_kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 3:
+            manager.stop()
+
+    connection.process_data_events.side_effect = heartbeat
+    with patch("cdss_worker.messaging.connection.connect", return_value=connection):
+        manager.run()
+    assert calls == 3
+    connection.channel.return_value.basic_consume.assert_not_called()

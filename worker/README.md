@@ -2,7 +2,7 @@
 
 
 
-Python 3.12 worker with an independent [offline ordinal training core](TRAINING.md). The messaging entry point connects to RabbitMQ, declares the durable topic exchange, services heartbeats, and waits for job handlers to be added. It creates no queues or consumers and does not read or discard messages. NestJS owns business logic and database access. The offline training command requires no broker or HTTP server.
+Python 3.12 worker with an independent [offline ordinal training core](TRAINING.md) and a live training consumer. See [step 2B setup and delivery semantics](../docs/training-phase2b.md) for local execution. NestJS owns snapshots and database access. The offline training command still requires no broker or HTTP server.
 
 
 
@@ -62,7 +62,7 @@ Management UI: http://localhost:15672. Credentials are configured in root `.env`
 
 
 
-Successful startup logs `RabbitMQ connection established` and `Worker ready; waiting for job handlers to be added`. Stopping the worker logs `Worker shutting down`; inspect its container exit code to verify a clean stop. No request CLI or public debug endpoint is provided.
+Successful startup logs `RabbitMQ connection established` and `Worker ready for training messages`. Configure TRAINING_API_URL and TRAINING_WORKER_TOKEN before starting the consumer. Stopping the worker logs `Worker shutting down`; forced shutdown leaves unacknowledged deliveries and leases recoverable.
 
 
 
@@ -104,13 +104,13 @@ Existing API `.env` configuration is preserved. API startup never awaits broker 
 
 
 
-A future NestJS TrainingModule can import RabbitmqModule and inject RabbitmqService. `publish(message, routingKey)` serializes the supplied object as UTF-8 JSON, sets persistence and mandatory routing, and resolves only after publisher confirmation. Unroutable messages, broker nacks, and confirmation timeouts reject. A timeout leaves delivery uncertain.
+NestJS TrainingModule uses the existing confirmed publisher. `publish(message, routingKey)` serializes UTF-8 JSON with persistence and mandatory routing. Unroutable messages, broker nacks, and confirmation timeouts reject; the database dispatcher retries uncertain delivery.
 
 
 
-Message structure and business validation belong to the future module that produces or receives that message. RabbitMQ infrastructure imposes no payload fields or envelope. An internal AMQP message ID is generated only to match mandatory returns to the publishing call. There is currently no receiver, training DTO, queue, binding, or consumer.
+Training messages contain only `trainingRunId`. A durable main queue and durable TTL retry queue are declared by publisher and consumer. Internal AMQP message IDs correlate publisher returns; database run/attempt state supplies deduplication and fencing.
 
-Python's `messaging.connection.ConnectionManager` owns Pika operations on one thread. `connect` applies heartbeat/timeouts; `setup` declares only the shared exchange. Future job consumers should be integrated into this lifecycle with explicit payload validation, manual acknowledgments, and confirmed result publication. CPU-intensive optimization must execute separately from the messaging thread to avoid blocking heartbeats. No executor, scheduler, or placeholder handler is included now.
+Python's `messaging.connection.ConnectionManager` owns all Pika operations on one thread. HTTP and training execute outside that thread, preserving heartbeat processing. Prefetch is one. The worker claims a run, reads its snapshot, renews its attempt lease, executes the core and submits a terminal callback before ACK. Transient errors use bounded HTTP retries and a delayed broker retry queue.
 
 
 
@@ -170,5 +170,5 @@ Check Docker health and ports on connection refusal. Check URL credentials and v
 
 
 
-The offline training core is documented in [TRAINING.md](TRAINING.md). No frontend, assessment API, training endpoints, SSE, database migration, or AWS infrastructure is added. Durable business retries, outbox, execution leases, cancellation, and idempotent run claims remain future work. See [implementation notes](../docs/worker-phase1.md) for the messaging foundation's verification results.
+The offline core is documented in [TRAINING.md](TRAINING.md); live dispatch, attempts, leases and callbacks are documented in [step 2B](../docs/training-phase2b.md). Clinician training APIs, model creation/publication from a result, frontend, SSE and cancellation remain future work. The original [messaging foundation notes](../docs/worker-phase1.md) describe the earlier phase.
 

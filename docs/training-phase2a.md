@@ -1,5 +1,8 @@
 # Training pipeline step 2A
 
+Historical step-2A contract. [Step 2B](training-phase2b.md) now adds dispatch,
+attempt leases, a result callback and a worker consumer to this foundation.
+
 `TrainingModule` exports `TrainingService.createRun(input, requestedById)` for a
 future clinician controller. There is no HTTP creation route, job publication,
 worker invocation, result ingestion, SSE or UI in this step. Creation ends at

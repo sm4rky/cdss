@@ -85,6 +85,33 @@ export class RabbitmqService implements OnModuleInit, OnApplicationShutdown {
     return !!this.channel && !!this.connection?.isConnected();
   }
 
+  async ensureTrainingQueue(queue: string): Promise<void> {
+    const channel = this.channel;
+    if (!channel || !this.isAvailable())
+      throw new Error('RabbitMQ unavailable');
+    await channel.assertQueue(queue, {
+      durable: true,
+      arguments: {
+        'x-dead-letter-exchange': this.settings.exchange,
+        'x-dead-letter-routing-key': 'training.retry',
+      },
+    });
+    await channel.bindQueue(queue, this.settings.exchange, 'training.run');
+    await channel.assertQueue(`${queue}.retry`, {
+      durable: true,
+      arguments: {
+        'x-message-ttl': 30000,
+        'x-dead-letter-exchange': this.settings.exchange,
+        'x-dead-letter-routing-key': 'training.run',
+      },
+    });
+    await channel.bindQueue(
+      `${queue}.retry`,
+      this.settings.exchange,
+      'training.retry',
+    );
+  }
+
   publish(message: object, routingKey: string): Promise<void> {
     const channel = this.channel;
     if (!channel || !this.isAvailable()) {

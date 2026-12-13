@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { Test } from '@nestjs/testing';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import {
@@ -14,6 +14,8 @@ import { TrainingService } from '@/training/training.service';
 import type { CreateTrainingRunDto } from '@/training/training.dto';
 import type { WorkerPayload } from '@/training/worker-payload';
 import type { Prisma } from '@/generated/prisma/client';
+import { TrainingDispatcher } from '@/training/training-dispatcher';
+import { RabbitmqService } from '@/rabbitmq/rabbitmq.service';
 
 // Explicit disposable database only. No fallback to application DATABASE_URL.
 describe('Training snapshot + internal API (real PostgreSQL)', () => {
@@ -45,13 +47,15 @@ describe('Training snapshot + internal API (real PostgreSQL)', () => {
   const call = (
     method: 'POST' | 'GET',
     id: string,
-    action: 'claim' | 'dataset',
+    action: 'claim' | 'dataset' | 'result' | 'lease',
     secret = token,
+    payload?: object,
   ) =>
     app.inject({
       method,
       url: `/api/v1/internal/training-runs/${id}/${action}`,
       headers: secret ? { authorization: `Bearer ${secret}` } : {},
+      ...(payload ? { payload } : {}),
     });
 
   beforeAll(async () => {
@@ -68,6 +72,7 @@ describe('Training snapshot + internal API (real PostgreSQL)', () => {
             () => ({
               DATABASE_URL: process.env.TRAINING_TEST_DATABASE_URL,
               TRAINING_WORKER_TOKEN: token,
+              RABBITMQ_ENABLED: 'false',
             }),
           ],
         }),
@@ -441,6 +446,16 @@ describe('Training snapshot + internal API (real PostgreSQL)', () => {
         }
       }
     }
+    const unavailable = jest
+      .spyOn(service, 'dataset')
+      .mockRejectedValueOnce(new Error('private database exception'));
+    try {
+      const response = await call('GET', randomUUID(), 'dataset');
+      expect(response.statusCode).toBe(503);
+      expect(response.body).not.toContain('private');
+    } finally {
+      unavailable.mockRestore();
+    }
   });
 
   it('allows exactly one of two concurrent HTTP claims, including DB attempt count', async () => {
@@ -476,6 +491,393 @@ describe('Training snapshot + internal API (real PostgreSQL)', () => {
       expect((await call('GET', run.id, 'dataset')).statusCode).toBe(409);
     }
   });
+
+  it('fences expired attempts, validates real Python output, and makes terminal callbacks idempotent', async () => {
+    const run = await service.createRun(input, actor);
+    const first = await service.claim(run.id);
+    const payload = await service.dataset(run.id);
+    const worker = resolve(__dirname, '../../worker');
+    const python =
+      process.env.TRAINING_TEST_PYTHON ??
+      resolve(
+        worker,
+        process.platform === 'win32'
+          ? '.venv/Scripts/python.exe'
+          : '.venv/bin/python',
+      );
+    const trained = spawnSync(
+      python,
+      [
+        '-c',
+        'import json,sys; from cdss_worker.training import train; print(json.dumps(train(json.load(sys.stdin))))',
+      ],
+      {
+        cwd: worker,
+        env: { ...process.env, PYTHONPATH: resolve(worker, 'src') },
+        input: JSON.stringify(payload),
+        encoding: 'utf8',
+      },
+    );
+    expect(trained.status).toBe(0);
+    const output = JSON.parse(trained.stdout) as {
+      proposedFormula: Record<string, unknown>;
+      report: Record<string, unknown>;
+    };
+    expect(
+      (
+        await call('POST', run.id, 'result', '', {
+          attempt: first.attempt,
+          status: 'SUCCEEDED',
+          ...output,
+        })
+      ).statusCode,
+    ).toBe(401);
+    const invalid = structuredClone(output);
+    invalid.report.baseModelVersionId = randomUUID();
+    expect(
+      (
+        await call('POST', run.id, 'result', token, {
+          attempt: first.attempt,
+          status: 'SUCCEEDED',
+          ...invalid,
+        })
+      ).statusCode,
+    ).toBe(400);
+    await prisma.trainingRun.update({
+      where: { id: run.id },
+      data: { leaseExpiresAt: new Date(Date.now() - 1000) },
+    });
+    await app.get(TrainingDispatcher).dispatchDue();
+    const next = await service.claim(run.id);
+    expect(next.attempt).toBe(first.attempt + 1);
+    expect(
+      (await call('POST', run.id, 'lease', token, { attempt: first.attempt }))
+        .statusCode,
+    ).toBe(409);
+    expect(
+      (
+        await call('POST', run.id, 'result', token, {
+          attempt: first.attempt,
+          status: 'SUCCEEDED',
+          ...output,
+        })
+      ).statusCode,
+    ).toBe(409);
+    expect(
+      (await call('POST', run.id, 'lease', token, { attempt: next.attempt }))
+        .statusCode,
+    ).toBe(200);
+    const result = { attempt: next.attempt, status: 'SUCCEEDED', ...output };
+    const callbacks = await Promise.all([
+      call('POST', run.id, 'result', token, result),
+      call('POST', run.id, 'result', token, result),
+    ]);
+    expect(callbacks.map((r) => r.statusCode)).toEqual([200, 200]);
+    const stored = await prisma.trainingRun.findUniqueOrThrow({
+      where: { id: run.id },
+    });
+    expect(stored.status).toBe('SUCCEEDED');
+    expect(stored.proposedFormula).toEqual(output.proposedFormula);
+    expect(stored.report).toEqual(output.report);
+    expect(
+      (
+        await call('POST', run.id, 'result', token, {
+          attempt: next.attempt,
+          status: 'FAILED',
+          errorCode: 'TRAINING_ERROR',
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect(
+      (await prisma.trainingRun.findUniqueOrThrow({ where: { id: run.id } }))
+        .proposedFormula,
+    ).toEqual(stored.proposedFormula);
+    const failed = await service.createRun(input, actor);
+    const attempt = await service.claim(failed.id);
+    expect(
+      (
+        await call('POST', failed.id, 'result', token, {
+          attempt: attempt.attempt,
+          status: 'FAILED',
+          errorCode: 'TRAINING_INPUT_ERROR',
+        })
+      ).statusCode,
+    ).toBe(200);
+    const exhausted = await service.createRun(input, actor);
+    await prisma.trainingRun.update({
+      where: { id: exhausted.id },
+      data: {
+        status: 'RUNNING',
+        attemptCount: 3,
+        leaseExpiresAt: new Date(Date.now() - 1000),
+      },
+    });
+    await app.get(TrainingDispatcher).dispatchDue();
+    expect(
+      await prisma.trainingRun.findUnique({ where: { id: exhausted.id } }),
+    ).toMatchObject({
+      status: 'FAILED',
+      errorCode: 'WORKER_ATTEMPTS_EXHAUSTED',
+    });
+  }, 30000);
+
+  const live = process.env.TRAINING_TEST_AMQP_URL ? it : it.skip;
+  live(
+    'dispatches after broker recovery, runs the real Pika/SciPy consumer, and tolerates lost confirms and duplicates',
+    async () => {
+      // Existing tests leave their own unused QUEUED runs; do not consume those fixtures.
+      await prisma.trainingRun.updateMany({
+        where: {
+          baseModelVersionId: input.baseModelVersionId,
+          status: 'QUEUED',
+        },
+        data: { status: 'CANCELLED' },
+      });
+      const config = new ConfigService({
+        RABBITMQ_ENABLED: 'true',
+        RABBITMQ_URL: process.env.TRAINING_TEST_AMQP_URL,
+        RABBITMQ_EXCHANGE: `training-${marker}`,
+        TRAINING_QUEUE: `training-${marker}`,
+        TRAINING_REDELIVERY_MS: '1000',
+      });
+      const rabbit = new RabbitmqService(config);
+      const dispatch = new TrainingDispatcher(prisma, rabbit, config);
+      const liveService = new TrainingService(prisma, config, dispatch);
+      const run = await liveService.createRun(input, actor);
+      await dispatch.dispatchDue(); // Not yet connected: creation and snapshot still committed.
+      expect(
+        (await prisma.trainingRun.findUniqueOrThrow({ where: { id: run.id } }))
+          .status,
+      ).toBe('QUEUED');
+      let workerProcess: ChildProcess | undefined;
+      let workerContainer: string | undefined;
+      const waitFor = async (
+        predicate: () => Promise<boolean>,
+        timeout = 30000,
+      ) => {
+        const deadline = Date.now() + timeout;
+        while (Date.now() < deadline) {
+          if (await predicate()) return;
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+        throw new Error('Timed out waiting for training integration state');
+      };
+      try {
+        rabbit.onModuleInit();
+        await waitFor(() => Promise.resolve(rabbit.isAvailable()));
+        const publish = rabbit.publish.bind(rabbit);
+        const confirmLost = jest
+          .spyOn(rabbit, 'publish')
+          .mockImplementationOnce(async (message, key) => {
+            await publish(message, key);
+            throw new Error('Simulated lost publisher confirm');
+          });
+        await dispatch.dispatchDue();
+        confirmLost.mockRestore();
+        // Retry reservation expiry republishes the same run safely before worker starts.
+        await prisma.trainingRun.update({
+          where: { id: run.id },
+          data: { leaseExpiresAt: new Date(0) },
+        });
+        await dispatch.dispatchDue();
+        const containerImage = process.env.TRAINING_TEST_WORKER_IMAGE;
+        await app.listen(0, containerImage ? '0.0.0.0' : '127.0.0.1');
+        const address = await app.getUrl();
+        const worker = resolve(__dirname, '../../worker');
+        const python =
+          process.env.TRAINING_TEST_PYTHON ??
+          resolve(
+            worker,
+            process.platform === 'win32'
+              ? '.venv/Scripts/python.exe'
+              : '.venv/bin/python',
+          );
+        const originalDataset = service.dataset.bind(service);
+        let releaseDataset: () => void = () => {};
+        const datasetGate = new Promise<void>((resolve) => {
+          releaseDataset = resolve;
+        });
+        const delayedDataset = jest
+          .spyOn(service, 'dataset')
+          .mockImplementationOnce(async (id) => {
+            const snapshot = await originalDataset(id);
+            if (process.env.TRAINING_TEST_RABBIT_MANAGEMENT_URL)
+              await datasetGate;
+            return snapshot;
+          });
+        const workerEnv = {
+          ...process.env,
+          PYTHONPATH: resolve(worker, 'src'),
+          PYTHONUNBUFFERED: '1',
+          RABBITMQ_URL: process.env.TRAINING_TEST_AMQP_URL,
+          RABBITMQ_EXCHANGE: `training-${marker}`,
+          TRAINING_QUEUE: `training-${marker}`,
+          TRAINING_API_URL: `${address}/api/v1`,
+          TRAINING_WORKER_TOKEN: token,
+          RABBITMQ_HEARTBEAT: '5',
+          RABBITMQ_RECONNECT_DELAY: '1',
+          TRAINING_HTTP_TIMEOUT: '30',
+        };
+        let executable = python;
+        let args = ['-m', 'cdss_worker'];
+        if (containerImage) {
+          workerContainer = `ibcs-training2b-worker-${marker}`;
+          const amqp = new URL(workerEnv.RABBITMQ_URL!);
+          amqp.hostname = 'host.docker.internal';
+          workerEnv.RABBITMQ_URL = amqp.toString();
+          workerEnv.TRAINING_API_URL = `http://host.docker.internal:${new URL(address).port}/api/v1`;
+          executable = 'docker';
+          args = [
+            'run',
+            '--rm',
+            '--name',
+            workerContainer,
+            '--add-host',
+            'host.docker.internal:host-gateway',
+            ...[
+              'RABBITMQ_URL',
+              'RABBITMQ_EXCHANGE',
+              'TRAINING_QUEUE',
+              'TRAINING_API_URL',
+              'TRAINING_WORKER_TOKEN',
+              'RABBITMQ_HEARTBEAT',
+              'RABBITMQ_RECONNECT_DELAY',
+              'TRAINING_HTTP_TIMEOUT',
+            ].flatMap((key) => ['-e', key]),
+            containerImage,
+          ];
+        }
+        workerProcess = spawn(executable, args, {
+          cwd: worker,
+          windowsHide: true,
+          env: workerEnv,
+          stdio: ['ignore', 'pipe', 'pipe'],
+        });
+        let sawDisconnect = false;
+        const observe = (chunk: Buffer) => {
+          if (chunk.toString().includes('RabbitMQ connection lost'))
+            sawDisconnect = true;
+        };
+        workerProcess.stdout?.on('data', observe);
+        workerProcess.stderr?.on('data', observe);
+        if (process.env.TRAINING_TEST_RABBIT_MANAGEMENT_URL) {
+          await waitFor(
+            async () =>
+              (
+                await prisma.trainingRun.findUniqueOrThrow({
+                  where: { id: run.id },
+                })
+              ).status === 'RUNNING',
+          );
+          const amqp = new URL(process.env.TRAINING_TEST_AMQP_URL!);
+          const headers = {
+            authorization:
+              'Basic ' +
+              Buffer.from(
+                `${decodeURIComponent(amqp.username)}:${decodeURIComponent(amqp.password)}`,
+              ).toString('base64'),
+          };
+          const management = process.env.TRAINING_TEST_RABBIT_MANAGEMENT_URL;
+          let pikaName: string | undefined;
+          await waitFor(async () => {
+            const response = await fetch(`${management}/api/connections`, {
+              headers,
+            });
+            const connections = (await response.json()) as {
+              name: string;
+              client_properties: { product?: string };
+            }[];
+            pikaName = connections.find((c) =>
+              c.client_properties.product?.toLowerCase().includes('pika'),
+            )?.name;
+            return !!pikaName;
+          });
+          const closed = await fetch(
+            `${management}/api/connections/${encodeURIComponent(pikaName!)}`,
+            { method: 'DELETE', headers },
+          );
+          expect(closed.status).toBe(204);
+        }
+        releaseDataset();
+        await waitFor(
+          async () =>
+            (
+              await prisma.trainingRun.findUniqueOrThrow({
+                where: { id: run.id },
+              })
+            ).status === 'SUCCEEDED',
+          45000,
+        );
+        const stored = await prisma.trainingRun.findUniqueOrThrow({
+          where: { id: run.id },
+        });
+        delayedDataset.mockRestore();
+        if (process.env.TRAINING_TEST_RABBIT_MANAGEMENT_URL)
+          await waitFor(() => Promise.resolve(sawDisconnect));
+        expect(stored.attemptCount).toBe(1);
+        expect(stored.proposedFormula).not.toBeNull();
+        expect(stored.report).not.toBeNull();
+        await publish({ trainingRunId: run.id }, 'training.run');
+        // Simulate death after a different run was claimed, then expire its lease.
+        const crashed = await service.createRun(input, actor);
+        const abandoned = await service.claim(crashed.id);
+        await prisma.trainingRun.update({
+          where: { id: crashed.id },
+          data: { leaseExpiresAt: new Date(0) },
+        });
+        await dispatch.dispatchDue();
+        await waitFor(
+          async () =>
+            (
+              await prisma.trainingRun.findUniqueOrThrow({
+                where: { id: crashed.id },
+              })
+            ).status === 'SUCCEEDED',
+          45000,
+        );
+        expect(
+          (
+            await prisma.trainingRun.findUniqueOrThrow({
+              where: { id: crashed.id },
+            })
+          ).attemptCount,
+        ).toBe(2);
+        expect(
+          (
+            await call('POST', crashed.id, 'result', token, {
+              attempt: abandoned.attempt,
+              status: 'FAILED',
+              errorCode: 'TRAINING_ERROR',
+            })
+          ).statusCode,
+        ).toBe(409);
+        expect(
+          (
+            await prisma.trainingRun.findUniqueOrThrow({
+              where: { id: run.id },
+            })
+          ).attemptCount,
+        ).toBe(1);
+      } finally {
+        if (workerContainer)
+          spawnSync('docker', ['stop', workerContainer], {
+            windowsHide: true,
+            stdio: 'ignore',
+            timeout: 40000,
+          });
+        if (workerProcess && workerProcess.exitCode === null) {
+          const exited = new Promise<void>((resolve) =>
+            workerProcess!.once('exit', () => resolve()),
+          );
+          workerProcess.kill();
+          await exited;
+        }
+        await dispatch.onApplicationShutdown();
+        await rabbit.onApplicationShutdown();
+      }
+    },
+    120000,
+  );
 
   it('returns immutable GET payload after source edits and passes the real Python validator', async () => {
     const run = await service.createRun(input, actor);

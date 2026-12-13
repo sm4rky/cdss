@@ -17,6 +17,11 @@ import {
 } from '@/training/training.dto';
 import { basePayload } from '@/training/worker-payload';
 import { assignSplits, majorityLabel } from '@/training/dataset';
+import { ConfigService } from '@nestjs/config';
+import { trainingConfig } from '@/training/training.config';
+import { TrainingDispatcher } from '@/training/training-dispatcher';
+import { validateResult } from '@/training/training-result';
+import type { WorkerPayload } from '@/training/worker-payload';
 
 // JSON serialization deliberately strips class instances and undefined fields.
 function json(value: unknown): Prisma.InputJsonValue {
@@ -25,14 +30,21 @@ function json(value: unknown): Prisma.InputJsonValue {
 
 @Injectable()
 export class TrainingService {
-  constructor(private readonly prisma: PrismaService) {}
+  private readonly settings;
+  constructor(
+    private readonly prisma: PrismaService,
+    config: ConfigService,
+    private readonly dispatcher: TrainingDispatcher,
+  ) {
+    this.settings = trainingConfig(config);
+  }
 
   // No HTTP creation route yet. Future clinician controller passes its verified actor ID.
   async createRun(input: CreateTrainingRunDto, requestedById: string) {
     const request = validatedRequest(input);
     if (!isUUID(requestedById))
       throw new BadRequestException('Invalid requesting clinician ID.');
-    return this.prisma.$transaction(
+    const run = await this.prisma.$transaction(
       async (tx) => {
         const actor = await tx.user.findUnique({
           where: { id: requestedById },
@@ -151,24 +163,25 @@ export class TrainingService {
       },
       { isolationLevel: 'RepeatableRead', timeout: 15000 },
     );
+    this.dispatcher.kick(); // Only after commit; polling recovers a crash before this call.
+    return run;
   }
 
   async claim(id: string) {
-    // PostgreSQL rechecks the predicate after concurrent row-lock waits.
-    const updated = await this.prisma.trainingRun.updateMany({
-      where: {
-        id,
-        status: TrainingStatus.QUEUED,
-        datasetSnapshot: { not: Prisma.DbNull },
-        datasetFrozenAt: { not: null },
-      },
-      data: {
-        status: TrainingStatus.RUNNING,
-        startedAt: new Date(),
-        attemptCount: { increment: 1 },
-      },
-    });
-    if (!updated.count) {
+    const rows = await this.prisma.$queryRaw<
+      {
+        id: string;
+        attempt: number;
+        leaseExpiresAt: Date;
+      }[]
+    >`UPDATE training_runs SET status = 'RUNNING', started_at = NOW(),
+      updated_at = NOW(), attempt_count = attempt_count + 1,
+      lease_expires_at = NOW() + ${this.settings.leaseSeconds} * INTERVAL '1 second'
+      WHERE id = ${id}::uuid AND status = 'QUEUED'
+        AND dataset_snapshot IS NOT NULL AND dataset_snapshot <> 'null'::jsonb
+        AND dataset_frozen_at IS NOT NULL AND attempt_count < ${this.settings.maxAttempts}
+      RETURNING id, attempt_count AS attempt, lease_expires_at AS "leaseExpiresAt"`;
+    if (!rows.length) {
       if (
         !(await this.prisma.trainingRun.findUnique({
           where: { id },
@@ -176,9 +189,94 @@ export class TrainingService {
         }))
       )
         throw new NotFoundException('Training run not found.');
-      throw new ConflictException('Training run cannot be claimed.');
+      throw new ConflictException({
+        code: 'TRAINING_NOT_CLAIMABLE',
+        message: 'Training run cannot be claimed.',
+      });
     }
-    return { id, status: TrainingStatus.RUNNING };
+    return {
+      ...rows[0],
+      status: TrainingStatus.RUNNING,
+      leaseSeconds: this.settings.leaseSeconds,
+    };
+  }
+
+  async renewLease(id: string, attempt: number) {
+    const updated = await this.prisma.$executeRaw`UPDATE training_runs
+      SET lease_expires_at = NOW() + ${this.settings.leaseSeconds} * INTERVAL '1 second', updated_at = NOW()
+      WHERE id = ${id}::uuid AND status = 'RUNNING' AND attempt_count = ${attempt}
+        AND lease_expires_at > NOW()`;
+    if (!updated)
+      throw new ConflictException({
+        code: 'TRAINING_ATTEMPT_STALE',
+        message: 'Training attempt is no longer active.',
+      });
+    return { id, attempt };
+  }
+
+  async result(id: string, input: unknown) {
+    const run = await this.prisma.trainingRun.findUnique({ where: { id } });
+    if (!run) throw new NotFoundException('Training run not found.');
+    const body = validateResult(
+      input,
+      run.datasetSnapshot as unknown as WorkerPayload,
+    );
+    // A committed attempt can retry its HTTP callback, but can never overwrite it.
+    if (
+      run.attemptCount === body.attempt &&
+      ['SUCCEEDED', 'FAILED'].includes(run.status)
+    )
+      return {
+        id,
+        status: run.status,
+        attempt: run.attemptCount,
+        alreadyCompleted: true,
+      };
+    const updated = await this.prisma.trainingRun.updateMany({
+      where: {
+        id,
+        status: 'RUNNING',
+        attemptCount: body.attempt,
+        leaseExpiresAt: { gt: new Date() },
+      },
+      data: {
+        status: body.status,
+        finishedAt: new Date(),
+        leaseExpiresAt: null,
+        ...(body.status === 'SUCCEEDED'
+          ? {
+              proposedFormula: json(body.proposedFormula),
+              report: json(body.report),
+              errorCode: null,
+            }
+          : { errorCode: body.errorCode }),
+      },
+    });
+    if (!updated.count) {
+      const current = await this.prisma.trainingRun.findUnique({
+        where: { id },
+      });
+      if (
+        current?.attemptCount === body.attempt &&
+        ['SUCCEEDED', 'FAILED'].includes(current.status)
+      )
+        return {
+          id,
+          status: current.status,
+          attempt: body.attempt,
+          alreadyCompleted: true,
+        };
+      throw new ConflictException({
+        code: 'TRAINING_ATTEMPT_STALE',
+        message: 'Training attempt is no longer active.',
+      });
+    }
+    return {
+      id,
+      status: body.status,
+      attempt: body.attempt,
+      alreadyCompleted: false,
+    };
   }
 
   async dataset(id: string) {

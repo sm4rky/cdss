@@ -6,7 +6,7 @@ services:
 
     environment:
       POSTGRES_USER: ibcs
-      POSTGRES_PASSWORD: ibcs_dev_password
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in root .env}
       POSTGRES_DB: ibcs
 
     ports:
@@ -46,6 +46,12 @@ services:
     environment:
       APP_ENV: development
       RABBITMQ_URL: ${RABBITMQ_WORKER_URL:?Set RABBITMQ_WORKER_URL in root .env}
+      RABBITMQ_EXCHANGE: ${RABBITMQ_EXCHANGE:-cdss}
+      TRAINING_QUEUE: ${TRAINING_QUEUE:-cdss.training}
+      TRAINING_API_URL: ${TRAINING_API_URL:-http://host.docker.internal:3001/api/v1}
+      TRAINING_WORKER_TOKEN: ${TRAINING_WORKER_TOKEN:?Set TRAINING_WORKER_TOKEN in root .env}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       rabbitmq:
         condition: service_healthy
