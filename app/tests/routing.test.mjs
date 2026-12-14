@@ -118,6 +118,7 @@ let questionnaireRequests;
 let resultRequests;
 let resultTransport;
 let historyRequests;
+let trainingRequests;
 let historyTransport;
 let statsRequests;
 let statsTransport;
@@ -215,6 +216,7 @@ beforeEach(() => {
   questionnaireRequests = [];
   resultRequests = [];
   historyRequests = [];
+  trainingRequests = [];
   statsRequests = [];
   statsTransport = async config => response(config,200,{totalSubmitted:0,totalWithFeedback:0,days:[]});
   historyTransport = async config => response(config,200,{items:[],total:0,page:config.params.page,pageSize:config.params.pageSize,totalPages:0});
@@ -251,6 +253,10 @@ beforeEach(() => {
       role,
     });
   apiClient.defaults.adapter = (config) => {
+    if (config.url === '/training-runs') {
+      trainingRequests.push(config);
+      return response(config, 200, { items: [], total: 0, page: config.params.page, pageSize: config.params.pageSize, totalPages: 0 });
+    }
     if (config.url === '/assessments/stats') { statsRequests.push(config);return statsTransport(config); }
     if (config.url === '/assessments') {
       historyRequests.push(config);
@@ -304,6 +310,7 @@ for (const state of ['anonymous', 'PUBLIC', 'CLINICIAN']) {
       assert.equal(router.state.location.pathname, path);
     }
     assert.equal(requests.length, state === 'anonymous' ? 0 : 1);
+    assert.equal(trainingRequests.length, 0);
     assert.equal(loginCalls, 0);
   });
 
@@ -326,6 +333,7 @@ for (const state of ['anonymous', 'PUBLIC', 'CLINICIAN']) {
       );
     }
     assert.equal(requests.length, state === 'anonymous' ? 0 : 1);
+    assert.equal(trainingRequests.length, state === 'CLINICIAN' ? 1 : 0);
     assert.equal(loginCalls, 0);
     assert.equal(silentCalls, 0);
   });
