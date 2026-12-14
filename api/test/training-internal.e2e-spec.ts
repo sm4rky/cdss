@@ -1,3 +1,6 @@
+import { CognitoService } from '@/auth/cognito.service';
+import { ValidationPipe } from '@nestjs/common';
+import { CalculatorManagementService } from '@/calculators/calculator-management.service';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -78,12 +81,22 @@ describe('Training snapshot + internal API (real PostgreSQL)', () => {
         }),
         TrainingModule,
       ],
-    }).compile();
+    })
+      .overrideProvider(CognitoService)
+      .useValue({ verifyAccessToken: async (sub: string) => ({ sub }) })
+      .compile();
     app = module.createNestApplication<NestFastifyApplication>(
       new FastifyAdapter(),
       { logger: false },
     );
     app.setGlobalPrefix('api/v1');
+    app.useGlobalPipes(
+      new ValidationPipe({
+        transform: true,
+        whitelist: true,
+        forbidNonWhitelisted: true,
+      }),
+    );
     await app.init();
     await app.getHttpAdapter().getInstance().ready();
     prisma = app.get(PrismaService);
@@ -280,6 +293,10 @@ describe('Training snapshot + internal API (real PostgreSQL)', () => {
           await tx.trainingSample.deleteMany({
             where: { trainingRun: { baseModelVersion: modelScope } },
           });
+          await tx.modelVersion.updateMany({
+            where: { calculatorVersion: { calculatorId } },
+            data: { trainingRunId: null },
+          });
           await tx.trainingRun.deleteMany({
             where: { baseModelVersion: modelScope },
           });
@@ -316,6 +333,188 @@ describe('Training snapshot + internal API (real PostgreSQL)', () => {
         });
     } finally {
       await app?.close();
+    }
+  });
+
+  const clinicianCall = (
+    method: 'POST' | 'GET',
+    path = '',
+    payload?: object,
+    sub = marker + '-0',
+  ) =>
+    app.inject({
+      method,
+      url: '/api/v1/training-runs' + path,
+      headers: sub ? { authorization: 'Bearer ' + sub } : {},
+      ...(payload ? { payload } : {}),
+    });
+  it('protects every clinician route and validates creation and pagination', async () => {
+    for (const [method, path] of [
+      ['POST', ''],
+      ['GET', ''],
+      ['GET', '/' + randomUUID()],
+      ['POST', '/' + randomUUID() + '/cancel'],
+      ['POST', '/' + randomUUID() + '/accept'],
+    ] as const) {
+      expect(
+        (await clinicianCall(method, path, undefined, '')).statusCode,
+      ).toBe(401);
+      expect(
+        (await clinicianCall(method, path, undefined, marker + '-public'))
+          .statusCode,
+      ).toBe(403);
+    }
+    expect(
+      (await clinicianCall('POST', '', { ...input, requestedById: actor }))
+        .statusCode,
+    ).toBe(400);
+    expect((await clinicianCall('GET', '?pageSize=101')).statusCode).toBe(400);
+    expect((await clinicianCall('GET', '?sortBy=config')).statusCode).toBe(400);
+    expect((await clinicianCall('GET', '?from=2026-02-30')).statusCode).toBe(
+      400,
+    );
+    const created = await clinicianCall('POST', '', input);
+    expect(created.statusCode).toBe(202);
+    const run = created.json();
+    const detail = (await clinicianCall('GET', '/' + run.id)).json();
+    expect(detail.requestedById).toBe(actor);
+    expect(detail).not.toHaveProperty('datasetSnapshot');
+    const query =
+      '?calculatorId=' +
+      calculatorId +
+      '&calculatorVersionId=' +
+      input.calculatorVersionId +
+      '&baseModelVersionId=' +
+      input.baseModelVersionId +
+      '&status=QUEUED&pageSize=1&sortBy=createdAt&sortOrder=asc';
+    const first = (await clinicianCall('GET', query)).json();
+    expect(first.items).toHaveLength(1);
+    expect(first.items[0]).not.toHaveProperty('report');
+    expect(first.items[0]).not.toHaveProperty('proposedFormula');
+    expect(first.totalPages).toBe(first.total);
+    await clinicianCall('POST', '', input);
+    const page1 = (await clinicianCall('GET', query)).json();
+    const page2 = (await clinicianCall('GET', query + '&page=2')).json();
+    expect(page2.items).toHaveLength(1);
+    expect(page2.items[0].id).not.toBe(page1.items[0].id);
+    expect((await clinicianCall('GET', '/' + randomUUID())).statusCode).toBe(
+      404,
+    );
+  });
+  it('makes cancellation durable against claims, callbacks and recovery', async () => {
+    const queued = await service.createRun(input, actor);
+    await Promise.allSettled([
+      service.claim(queued.id),
+      service.cancel(queued.id),
+    ]);
+    expect((await service.detail(queued.id)).status).toBe('CANCELLED');
+    await expect(service.claim(queued.id)).rejects.toThrow();
+    const run = await service.createRun(input, actor);
+    const claim = await service.claim(run.id);
+    await Promise.allSettled([
+      service.cancel(run.id),
+      service.result(run.id, {
+        attempt: claim.attempt,
+        status: 'FAILED',
+        errorCode: 'TRAINING_ERROR',
+      }),
+    ]);
+    const saved = await service.detail(run.id);
+    expect(['FAILED', 'CANCELLED']).toContain(saved.status);
+    expect((await service.cancel(run.id)).status).toBe(saved.status);
+    const cancelled = await service.createRun(input, actor);
+    const active = await service.claim(cancelled.id);
+    await service.cancel(cancelled.id);
+    await expect(
+      service.result(cancelled.id, {
+        attempt: active.attempt,
+        status: 'FAILED',
+        errorCode: 'TRAINING_ERROR',
+      }),
+    ).rejects.toThrow();
+    const expired = await service.createRun(input, actor);
+    await service.claim(expired.id);
+    await prisma.trainingRun.update({
+      where: { id: expired.id },
+      data: { leaseExpiresAt: new Date(0) },
+    });
+    await Promise.all([
+      service.cancel(expired.id),
+      app.get(TrainingDispatcher).dispatchDue(),
+    ]);
+    expect((await service.detail(expired.id)).status).toBe('CANCELLED');
+    await expect(service.claim(expired.id)).rejects.toThrow();
+    await app.get(TrainingDispatcher).dispatchDue();
+    expect((await service.detail(cancelled.id)).status).toBe('CANCELLED');
+    await expect(
+      service.renewLease(cancelled.id, active.attempt),
+    ).rejects.toThrow();
+  });
+
+  it('previews the same source dataset as create without persisting or dispatching', async () => {
+    const runsBefore = await prisma.trainingRun.count();
+    const samplesBefore = await prisma.trainingSample.count();
+    const kick = jest.spyOn(app.get(TrainingDispatcher), 'kick');
+    try {
+      expect(
+        (await clinicianCall('POST', '/preview', input, '')).statusCode,
+      ).toBe(401);
+      expect(
+        (await clinicianCall('POST', '/preview', input, marker + '-public'))
+          .statusCode,
+      ).toBe(403);
+      const response = await clinicianCall('POST', '/preview', input);
+      expect(response.statusCode).toBe(200);
+      const preview = response.json();
+      expect(preview).toMatchObject({
+        consideredAssessmentCount: 20,
+        eligibleSampleCount: 18,
+        excludedCounts: { tiedVotes: 1, belowConsensusThreshold: 1 },
+        canTrain: true,
+      });
+      expect(await prisma.trainingRun.count()).toBe(runsBefore);
+      expect(await prisma.trainingSample.count()).toBe(samplesBefore);
+      expect(kick).not.toHaveBeenCalled();
+      const run = (await clinicianCall('POST', '', input)).json();
+      const frozen = await prisma.trainingRun.findUniqueOrThrow({
+        where: { id: run.id },
+      });
+      const snapshot = frozen.datasetSnapshot as unknown as WorkerPayload;
+      expect(snapshot.samples).toHaveLength(preview.eligibleSampleCount);
+      expect(preview.labelCounts).toEqual(
+        fixture.baseModel.decisionOptions.map((d) => ({
+          decisionOptionId: d.id,
+          count: snapshot.samples.filter(
+            (sample) => sample.labelDecisionOptionId === d.id,
+          ).length,
+        })),
+      );
+      expect(preview.splitCounts).toEqual(
+        Object.fromEntries(
+          ['TRAIN', 'VALIDATION', 'TEST'].map((split) => [
+            split,
+            snapshot.samples.filter((sample) => sample.split === split).length,
+          ]),
+        ),
+      );
+      const insufficient = {
+        ...input,
+        config: { ...input.config, consensusThreshold: 1 },
+      };
+      const empty = await clinicianCall('POST', '/preview', insufficient);
+      expect(empty.statusCode).toBe(200);
+      expect(empty.json()).toMatchObject({
+        eligibleSampleCount: 0,
+        canTrain: false,
+        reasons: [
+          { code: 'EMPTY_SPLITS', splits: ['TRAIN', 'VALIDATION', 'TEST'] },
+        ],
+      });
+      expect((await clinicianCall('POST', '', insufficient)).statusCode).toBe(
+        400,
+      );
+    } finally {
+      kick.mockRestore();
     }
   });
 
@@ -579,6 +778,63 @@ describe('Training snapshot + internal API (real PostgreSQL)', () => {
     expect(stored.status).toBe('SUCCEEDED');
     expect(stored.proposedFormula).toEqual(output.proposedFormula);
     expect(stored.report).toEqual(output.report);
+    expect((await clinicianCall('GET', '/' + run.id)).json().report).toEqual(
+      output.report,
+    );
+    const accept = await Promise.all([
+      clinicianCall('POST', '/' + run.id + '/accept'),
+      clinicianCall('POST', '/' + run.id + '/accept'),
+    ]);
+    expect(accept.map((r) => r.statusCode)).toEqual([200, 200]);
+    expect(accept[0].json().id).toBe(accept[1].json().id);
+    expect(accept[0].json()).toMatchObject({
+      status: 'DRAFT',
+      source: 'TRAINING',
+      parentModelId: input.baseModelVersionId,
+      trainingRunId: run.id,
+      ...output.proposedFormula,
+    });
+    expect(
+      await prisma.modelVersion.count({ where: { trainingRunId: run.id } }),
+    ).toBe(1);
+    const rollbackRun = await prisma.trainingRun.create({
+      data: {
+        baseModelVersionId: input.baseModelVersionId,
+        requestedById: actor,
+        status: 'SUCCEEDED',
+        config: {},
+        datasetSnapshot: stored.datasetSnapshot as Prisma.InputJsonValue,
+        proposedFormula: stored.proposedFormula as Prisma.InputJsonValue,
+      },
+    });
+    const originalTransaction = prisma.$transaction.bind(prisma);
+    const failure = jest
+      .spyOn(prisma, '$transaction')
+      .mockImplementation(
+        async (
+          fn: (tx: Prisma.TransactionClient) => Promise<unknown>,
+          options?: object,
+        ) =>
+          originalTransaction(async (tx) => {
+            tx.modelDecisionScoringRule.createMany = () =>
+              Promise.reject(new Error('Injected rules failure')) as never;
+            return fn(tx);
+          }, options),
+      );
+    try {
+      await expect(
+        app
+          .get(CalculatorManagementService)
+          .acceptTrainingRun(rollbackRun.id, actor),
+      ).rejects.toThrow('Injected rules failure');
+    } finally {
+      failure.mockRestore();
+    }
+    expect(
+      await prisma.modelVersion.count({
+        where: { trainingRunId: rollbackRun.id },
+      }),
+    ).toBe(0);
     expect(
       (
         await call('POST', run.id, 'result', token, {

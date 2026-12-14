@@ -77,7 +77,10 @@ function execution(
   } as unknown as ExecutionModel;
 }
 
-function formulaCheck(payload: WorkerPayload, value: unknown): ScoringDto {
+export function formulaCheck(
+  payload: WorkerPayload,
+  value: unknown,
+): ScoringDto {
   object(value);
   keys(value, ['questionRules', 'decisionRules']);
   const formula = plainToInstance(ScoringDto, value);

@@ -1,4 +1,6 @@
-﻿import {
+import { formulaCheck } from '@/training/training-result';
+import type { WorkerPayload } from '@/training/worker-payload';
+import {
   CalculatorListQueryDto,
   PublicationFilter,
   type CalculatorListResponseDto,
@@ -538,87 +540,147 @@ export class CalculatorManagementService {
     body: ScoringDto,
     actor: string,
   ): Promise<ModelResponseDto> {
-    return this.write(async (tx) => {
-      const model = await this.model(tx, c, v, m);
-      draft(model.status);
-      const questionnaire = await this.questionnaire(tx, c, v);
+    return this.write((tx) =>
+      this.saveScoringInTransaction(tx, c, v, m, body, actor),
+    );
+  }
+  private async saveScoringInTransaction(
+    tx: Tx,
+    c: string,
+    v: string,
+    m: string,
+    body: ScoringDto,
+    actor: string,
+  ) {
+    const model = await this.model(tx, c, v, m);
+    draft(model.status);
+    const questionnaire = await this.questionnaire(tx, c, v);
+    unique(
+      body.questionRules.map((r) => r.questionId),
+      'questionRules',
+    );
+    unique(
+      body.decisionRules.map((r) => r.decisionOptionId),
+      'decisionRules',
+    );
+    for (const [i, r] of body.questionRules.entries()) {
+      const q = questionnaire.questions.find((q) => q.id === r.questionId);
+      if (!q)
+        invalid(`questionRules[${i}].questionId`, 'not in this questionnaire');
+      if (new Prisma.Decimal(r.weight).gt(100))
+        invalid(`questionRules[${i}].weight`, 'must be between 0 and 100');
       unique(
-        body.questionRules.map((r) => r.questionId),
-        'questionRules',
+        r.optionRules.map((o) => o.questionOptionId),
+        `questionRules[${i}].optionRules`,
       );
-      unique(
-        body.decisionRules.map((r) => r.decisionOptionId),
-        'decisionRules',
-      );
-      for (const [i, r] of body.questionRules.entries()) {
-        const q = questionnaire.questions.find((q) => q.id === r.questionId);
-        if (!q)
+      for (const [j, o] of r.optionRules.entries())
+        if (!q.options.some((x) => x.id === o.questionOptionId))
           invalid(
-            `questionRules[${i}].questionId`,
-            'not in this questionnaire',
+            `questionRules[${i}].optionRules[${j}].questionOptionId`,
+            'not in this question',
           );
-        if (new Prisma.Decimal(r.weight).gt(100))
-          invalid(`questionRules[${i}].weight`, 'must be between 0 and 100');
-        unique(
-          r.optionRules.map((o) => o.questionOptionId),
-          `questionRules[${i}].optionRules`,
+    }
+    for (const [i, r] of body.decisionRules.entries()) {
+      if (
+        !questionnaire.decisionOptions.some((d) => d.id === r.decisionOptionId)
+      )
+        invalid(
+          `decisionRules[${i}].decisionOptionId`,
+          'not in this questionnaire',
         );
-        for (const [j, o] of r.optionRules.entries())
-          if (!q.options.some((x) => x.id === o.questionOptionId))
-            invalid(
-              `questionRules[${i}].optionRules[${j}].questionOptionId`,
-              'not in this question',
-            );
-      }
-      for (const [i, r] of body.decisionRules.entries()) {
-        if (
-          !questionnaire.decisionOptions.some(
-            (d) => d.id === r.decisionOptionId,
-          )
-        )
-          invalid(
-            `decisionRules[${i}].decisionOptionId`,
-            'not in this questionnaire',
-          );
-        if (new Prisma.Decimal(r.minScore).gt(100))
-          invalid(`decisionRules[${i}].minScore`, 'must be between 0 and 100');
-      }
-      await tx.modelQuestionOptionScoringRule.deleteMany({
-        where: { modelQuestionScoringRule: { modelVersionId: m } },
-      });
-      await tx.modelQuestionScoringRule.deleteMany({
-        where: { modelVersionId: m },
-      });
-      await tx.modelDecisionScoringRule.deleteMany({
-        where: { modelVersionId: m },
-      });
-      for (const r of body.questionRules)
-        await tx.modelQuestionScoringRule.create({
-          data: {
-            modelVersionId: m,
-            questionId: r.questionId,
-            weight: new Prisma.Decimal(r.weight),
-            scoringMethod: r.scoringMethod,
-            optionScoringRules: {
-              create: r.optionRules.map((o) => ({
-                questionOptionId: o.questionOptionId,
-                weight: new Prisma.Decimal(o.weight),
-              })),
-            },
-          },
-        });
-      await tx.modelDecisionScoringRule.createMany({
-        data: body.decisionRules.map((r) => ({
+      if (new Prisma.Decimal(r.minScore).gt(100))
+        invalid(`decisionRules[${i}].minScore`, 'must be between 0 and 100');
+    }
+    await tx.modelQuestionOptionScoringRule.deleteMany({
+      where: { modelQuestionScoringRule: { modelVersionId: m } },
+    });
+    await tx.modelQuestionScoringRule.deleteMany({
+      where: { modelVersionId: m },
+    });
+    await tx.modelDecisionScoringRule.deleteMany({
+      where: { modelVersionId: m },
+    });
+    for (const r of body.questionRules)
+      await tx.modelQuestionScoringRule.create({
+        data: {
           modelVersionId: m,
-          decisionOptionId: r.decisionOptionId,
-          minScore: new Prisma.Decimal(r.minScore),
-        })),
+          questionId: r.questionId,
+          weight: new Prisma.Decimal(r.weight),
+          scoringMethod: r.scoringMethod,
+          optionScoringRules: {
+            create: r.optionRules.map((o) => ({
+              questionOptionId: o.questionOptionId,
+              weight: new Prisma.Decimal(o.weight),
+            })),
+          },
+        },
       });
-      await tx.modelVersion.update({
-        where: { id: m },
-        data: { updatedBy: actor },
+    await tx.modelDecisionScoringRule.createMany({
+      data: body.decisionRules.map((r) => ({
+        modelVersionId: m,
+        decisionOptionId: r.decisionOptionId,
+        minScore: new Prisma.Decimal(r.minScore),
+      })),
+    });
+    await tx.modelVersion.update({
+      where: { id: m },
+      data: { updatedBy: actor },
+    });
+    return this.modelResponse(await this.model(tx, c, v, m));
+  }
+  async acceptTrainingRun(id: string, actor: string) {
+    return this.write(async (tx) => {
+      const run = await tx.trainingRun.findUnique({
+        where: { id },
+        include: { baseModelVersion: true, resultModel: true },
       });
-      return this.modelResponse(await this.model(tx, c, v, m));
+      if (!run) throw new NotFoundException('Training run not found.');
+      const v = run.baseModelVersion.calculatorVersionId;
+      const q = await tx.calculatorVersion.findUniqueOrThrow({
+        where: { id: v },
+      });
+      if (run.resultModel)
+        return this.modelResponse(
+          await this.model(tx, q.calculatorId, v, run.resultModel.id),
+        );
+      if (run.status !== 'SUCCEEDED' || !run.proposedFormula)
+        throw new ConflictException(
+          'A successful run with a proposed formula is required.',
+        );
+      const formula = formulaCheck(
+        run.datasetSnapshot as unknown as WorkerPayload,
+        run.proposedFormula,
+      );
+      const max = await tx.modelVersion.aggregate({
+        where: { calculatorVersionId: v },
+        _max: { version: true },
+      });
+      const model = await tx.modelVersion.create({
+        data: {
+          calculatorVersionId: v,
+          version: (max._max.version ?? 0) + 1,
+          status: 'DRAFT',
+          source: 'TRAINING',
+          parentModelId: run.baseModelVersionId,
+          trainingRunId: id,
+          createdBy: actor,
+          updatedBy: actor,
+        },
+      });
+      await this.saveScoringInTransaction(
+        tx,
+        q.calculatorId,
+        v,
+        model.id,
+        formula,
+        actor,
+      );
+      const saved = await this.model(tx, q.calculatorId, v, model.id);
+      this.validateModel(
+        await this.questionnaire(tx, q.calculatorId, v),
+        saved,
+      );
+      return this.modelResponse(saved);
     });
   }
   private validateModel(q: Questionnaire, m: Model) {

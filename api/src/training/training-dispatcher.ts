@@ -50,6 +50,7 @@ export class TrainingDispatcher implements OnModuleInit, OnApplicationShutdown {
     const now = new Date();
     const expired = {
       status: 'RUNNING' as const,
+      cancelRequestedAt: null,
       OR: [{ leaseExpiresAt: { lte: now } }, { leaseExpiresAt: null }],
     };
     await this.prisma.trainingRun.updateMany({
@@ -69,6 +70,7 @@ export class TrainingDispatcher implements OnModuleInit, OnApplicationShutdown {
     await this.rabbit.ensureTrainingQueue(this.settings.queue);
     const due = {
       status: 'QUEUED' as const,
+      cancelRequestedAt: null,
       datasetSnapshot: { not: Prisma.DbNull },
       datasetFrozenAt: { not: null },
       OR: [{ leaseExpiresAt: null }, { leaseExpiresAt: { lte: now } }],

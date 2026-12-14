@@ -9,7 +9,7 @@ export const splitOrder = [
   TrainingSplit.TEST,
 ];
 
-export function majorityLabel(
+export function classifyLabel(
   feedback: { decisionOptionId: string }[],
   consensusThreshold: number,
 ) {
@@ -17,8 +17,9 @@ export function majorityLabel(
   for (const f of feedback)
     counts.set(f.decisionOptionId, (counts.get(f.decisionOptionId) ?? 0) + 1);
   const ranked = [...counts].sort((a, b) => b[1] - a[1]);
-  if (!ranked.length || (ranked[1] && ranked[0][1] === ranked[1][1]))
-    return null;
+  if (!ranked.length) return { reason: 'belowConsensusThreshold' } as const;
+  if (ranked[1] && ranked[0][1] === ranked[1][1])
+    return { reason: 'tiedVotes' } as const;
   const [decisionOptionId, votes] = ranked[0];
   // Decimal comparison makes the configured agreement boundary inclusive.
   if (
@@ -26,11 +27,20 @@ export function majorityLabel(
       new Prisma.Decimal(consensusThreshold).mul(feedback.length),
     )
   )
-    return null;
-  return { decisionOptionId, votes, totalVotes: feedback.length };
+    return { reason: 'belowConsensusThreshold' } as const;
+  return {
+    label: { decisionOptionId, votes, totalVotes: feedback.length },
+  } as const;
 }
 
-export function assignSplits(ids: string[], config: TrainingConfigDto) {
+export function majorityLabel(
+  feedback: { decisionOptionId: string }[],
+  consensusThreshold: number,
+) {
+  return classifyLabel(feedback, consensusThreshold).label ?? null;
+}
+
+export function planSplits(ids: string[], config: TrainingConfigDto) {
   const quotas = splitOrder.map((s) => ids.length * config.splitPercentages[s]);
   const counts = quotas.map((q) => Math.floor(q / 100));
   const priority = splitOrder
@@ -41,10 +51,6 @@ export function assignSplits(ids: string[], config: TrainingConfigDto) {
     ids.length - counts.reduce((a, b) => a + b, 0),
   ))
     counts[i]++;
-  if (counts.some((n) => n === 0))
-    throw new BadRequestException(
-      'Dataset is too small: TRAIN, VALIDATION and TEST must be nonempty.',
-    );
   const key = (id: string) =>
     createHash('sha256').update(`${config.seed}:${id}`).digest('hex');
   const shuffled = ids
@@ -57,5 +63,24 @@ export function assignSplits(ids: string[], config: TrainingConfigDto) {
       assigned.set(row.id, split);
     offset += counts[i];
   }
-  return assigned;
+  const splitCounts = {
+    TRAIN: counts[0],
+    VALIDATION: counts[1],
+    TEST: counts[2],
+  };
+  const emptySplits = splitOrder.filter((split) => splitCounts[split] === 0);
+  return { assigned, splitCounts, emptySplits };
+}
+
+export function assignSplits(ids: string[], config: TrainingConfigDto) {
+  const plan = planSplits(ids, config);
+  assertTrainableSplits(plan.emptySplits);
+  return plan.assigned;
+}
+
+export function assertTrainableSplits(emptySplits: TrainingSplit[]) {
+  if (emptySplits.length)
+    throw new BadRequestException(
+      'Dataset is too small: TRAIN, VALIDATION and TEST must be nonempty.',
+    );
 }

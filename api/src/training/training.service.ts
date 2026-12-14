@@ -1,3 +1,5 @@
+import { dateRange } from '@/assessments/assessments.service';
+import { TrainingListQueryDto } from './training-list.dto';
 import {
   BadRequestException,
   ConflictException,
@@ -16,7 +18,11 @@ import {
   validatedRequest,
 } from '@/training/training.dto';
 import { basePayload } from '@/training/worker-payload';
-import { assignSplits, majorityLabel } from '@/training/dataset';
+import {
+  assertTrainableSplits,
+  classifyLabel,
+  planSplits,
+} from '@/training/dataset';
 import { ConfigService } from '@nestjs/config';
 import { trainingConfig } from '@/training/training.config';
 import { TrainingDispatcher } from '@/training/training-dispatcher';
@@ -39,98 +45,13 @@ export class TrainingService {
     this.settings = trainingConfig(config);
   }
 
-  // No HTTP creation route yet. Future clinician controller passes its verified actor ID.
+  // All clinician routes use the shared CLINICIAN access policy.
   async createRun(input: CreateTrainingRunDto, requestedById: string) {
-    const request = validatedRequest(input);
-    if (!isUUID(requestedById))
-      throw new BadRequestException('Invalid requesting clinician ID.');
     const run = await this.prisma.$transaction(
       async (tx) => {
-        const actor = await tx.user.findUnique({
-          where: { id: requestedById },
-          select: { role: true },
-        });
-        if (actor?.role !== 'CLINICIAN')
-          throw new ForbiddenException('A CLINICIAN account is required.');
-        const model = await tx.modelVersion.findFirst({
-          where: {
-            id: request.baseModelVersionId,
-            calculatorVersionId: request.calculatorVersionId,
-          },
-          include: executionInclude,
-        });
-        if (!model)
-          throw new NotFoundException(
-            'Base model not found in calculator version.',
-          );
-        if (
-          model.status !== 'READY' ||
-          model.calculatorVersion.status !== 'READY'
-        )
-          throw new ConflictException(
-            'Base model and questionnaire must be READY.',
-          );
-        const payload = basePayload(model, request.config.ordinal);
-        const decisionIds = payload.ordinal.decisionOptionIds;
-        const validFeedback = {
-          reviewer: { role: 'CLINICIAN' as const },
-          decisionOptionId: { in: decisionIds },
-        };
-        // Persisted assessments are submissions; previews never create rows. Prisma batches
-        // the nested feedback relation, so query count does not grow per assessment.
-        const assessments = await tx.assessment.findMany({
-          where: {
-            modelVersion: { calculatorVersionId: request.calculatorVersionId },
-            feedback: { some: validFeedback },
-          },
-          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-          select: {
-            id: true,
-            answers: true,
-            modelVersionId: true,
-            createdAt: true,
-            feedback: {
-              where: validFeedback,
-              orderBy: { id: 'asc' },
-              select: {
-                id: true,
-                reviewerId: true,
-                decisionOptionId: true,
-                updatedAt: true,
-              },
-            },
-          },
-        });
-        const eligible = assessments.flatMap((a) => {
-          const label = majorityLabel(
-            a.feedback,
-            request.config.consensusThreshold,
-          );
-          if (!label) return [];
-          const dto = plainToInstance(ExecuteAssessmentDto, {
-            modelVersionId: model.id,
-            answers: a.answers,
-          });
-          if (validateSync(dto).length)
-            throw new BadRequestException(
-              `Invalid stored answers for assessment ${a.id}.`,
-            );
-          validateAnswers(model, dto.answers);
-          return [{ ...a, label, answers: dto.answers }];
-        });
-        const splits = assignSplits(
-          eligible.map((a) => a.id),
-          request.config,
-        );
-        payload.samples = eligible.map((a) => ({
-          assessmentId: a.id,
-          answers: a.answers.map(({ questionId, value }) => ({
-            questionId,
-            value,
-          })),
-          labelDecisionOptionId: a.label.decisionOptionId,
-          split: splits.get(a.id)!,
-        }));
+        const { request, model, payload, eligible, splits, emptySplits } =
+          await this.prepareDataset(tx, input, requestedById);
+        assertTrainableSplits(emptySplits);
         const frozenAt = new Date();
         const run = await tx.trainingRun.create({
           data: {
@@ -167,6 +88,261 @@ export class TrainingService {
     return run;
   }
 
+  async preview(input: CreateTrainingRunDto, requestedById: string) {
+    return this.prisma.$transaction(
+      async (tx) => {
+        const prepared = await this.prepareDataset(tx, input, requestedById);
+        return prepared.preview;
+      },
+      { isolationLevel: 'RepeatableRead', timeout: 15000 },
+    );
+  }
+
+  // Both reads and freezing use one consistent source view and exactly the same preparation.
+  private async prepareDataset(
+    tx: Prisma.TransactionClient,
+    input: CreateTrainingRunDto,
+    requestedById: string,
+  ) {
+    const request = validatedRequest(input);
+    if (!isUUID(requestedById))
+      throw new BadRequestException('Invalid requesting clinician ID.');
+    const actor = await tx.user.findUnique({
+      where: { id: requestedById },
+      select: { role: true },
+    });
+    if (actor?.role !== 'CLINICIAN')
+      throw new ForbiddenException('A CLINICIAN account is required.');
+    const model = await tx.modelVersion.findFirst({
+      where: {
+        id: request.baseModelVersionId,
+        calculatorVersionId: request.calculatorVersionId,
+      },
+      include: executionInclude,
+    });
+    if (!model)
+      throw new NotFoundException(
+        'Base model not found in calculator version.',
+      );
+    if (model.status !== 'READY' || model.calculatorVersion.status !== 'READY')
+      throw new ConflictException(
+        'Base model and questionnaire must be READY.',
+      );
+    const payload = basePayload(model, request.config.ordinal);
+    const decisionIds = payload.ordinal.decisionOptionIds;
+    const validFeedback = {
+      reviewer: { role: 'CLINICIAN' as const },
+      decisionOptionId: { in: decisionIds },
+    };
+    // Persisted assessments are submissions; previews never create rows. Prisma batches
+    // the nested feedback relation, so query count does not grow per assessment.
+    const assessments = await tx.assessment.findMany({
+      where: {
+        modelVersion: { calculatorVersionId: request.calculatorVersionId },
+        feedback: { some: validFeedback },
+      },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      select: {
+        id: true,
+        answers: true,
+        modelVersionId: true,
+        createdAt: true,
+        feedback: {
+          where: validFeedback,
+          orderBy: { id: 'asc' },
+          select: {
+            id: true,
+            reviewerId: true,
+            decisionOptionId: true,
+            updatedAt: true,
+          },
+        },
+      },
+    });
+    const excludedCounts = { tiedVotes: 0, belowConsensusThreshold: 0 };
+    const eligible = assessments.flatMap((a) => {
+      const classification = classifyLabel(
+        a.feedback,
+        request.config.consensusThreshold,
+      );
+      if (classification.reason) {
+        excludedCounts[classification.reason]++;
+        return [];
+      }
+      const label = classification.label;
+      const dto = plainToInstance(ExecuteAssessmentDto, {
+        modelVersionId: model.id,
+        answers: a.answers,
+      });
+      if (validateSync(dto).length)
+        throw new BadRequestException(
+          `Invalid stored answers for assessment ${a.id}.`,
+        );
+      validateAnswers(model, dto.answers);
+      return [{ ...a, label, answers: dto.answers }];
+    });
+    const splitPlan = planSplits(
+      eligible.map((a) => a.id),
+      request.config,
+    );
+    const splits = splitPlan.assigned;
+    payload.samples = eligible.map((a) => ({
+      assessmentId: a.id,
+      answers: a.answers.map(({ questionId, value }) => ({
+        questionId,
+        value,
+      })),
+      labelDecisionOptionId: a.label.decisionOptionId,
+      split: splits.get(a.id)!,
+    }));
+
+    const preview = {
+      consideredAssessmentCount: assessments.length,
+      eligibleSampleCount: eligible.length,
+      excludedCounts,
+      labelCounts: payload.baseModel.decisionOptions.map((decision) => ({
+        decisionOptionId: decision.id,
+        count: eligible.filter(
+          (sample) => sample.label.decisionOptionId === decision.id,
+        ).length,
+      })),
+      splitCounts: splitPlan.splitCounts,
+      canTrain: splitPlan.emptySplits.length === 0,
+      reasons: splitPlan.emptySplits.length
+        ? [{ code: 'EMPTY_SPLITS' as const, splits: splitPlan.emptySplits }]
+        : [],
+    };
+    return {
+      request,
+      model,
+      payload,
+      eligible,
+      splits,
+      emptySplits: splitPlan.emptySplits,
+      preview,
+    };
+  }
+
+  async list(q: TrainingListQueryDto) {
+    const { from, until } = dateRange(q);
+    const where: Prisma.TrainingRunWhereInput = {
+      baseModelVersionId: q.baseModelVersionId,
+      status: q.status,
+      baseModelVersion: {
+        calculatorVersionId: q.calculatorVersionId,
+        calculatorVersion: { calculatorId: q.calculatorId },
+      },
+      createdAt: { gte: from, lt: until },
+    };
+    return this.prisma.$transaction(
+      async (tx) => {
+        const total = await tx.trainingRun.count({ where });
+        const items = await tx.trainingRun.findMany({
+          where,
+          orderBy: [{ [q.sortBy]: q.sortOrder }, { id: 'asc' }],
+          skip: (q.page - 1) * q.pageSize,
+          take: q.pageSize,
+          select: {
+            id: true,
+            baseModelVersionId: true,
+            requestedById: true,
+            status: true,
+            stage: true,
+            createdAt: true,
+            updatedAt: true,
+            startedAt: true,
+            finishedAt: true,
+            cancelRequestedAt: true,
+            errorCode: true,
+            resultModel: { select: { id: true, version: true, status: true } },
+            baseModelVersion: {
+              select: {
+                id: true,
+                version: true,
+                calculatorVersionId: true,
+                calculatorVersion: {
+                  select: { id: true, version: true, calculatorId: true },
+                },
+              },
+            },
+          },
+        });
+        return {
+          items,
+          total,
+          page: q.page,
+          pageSize: q.pageSize,
+          totalPages: Math.ceil(total / q.pageSize),
+        };
+      },
+      { isolationLevel: 'RepeatableRead' },
+    );
+  }
+  async detail(id: string) {
+    const run = await this.prisma.trainingRun.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        baseModelVersionId: true,
+        requestedById: true,
+        status: true,
+        stage: true,
+        config: true,
+        createdAt: true,
+        updatedAt: true,
+        datasetFrozenAt: true,
+        startedAt: true,
+        finishedAt: true,
+        cancelRequestedAt: true,
+        errorCode: true,
+        proposedFormula: true,
+        report: true,
+        resultModel: {
+          select: {
+            id: true,
+            calculatorVersionId: true,
+            version: true,
+            status: true,
+          },
+        },
+        baseModelVersion: {
+          select: {
+            id: true,
+            version: true,
+            status: true,
+            calculatorVersionId: true,
+            calculatorVersion: {
+              select: {
+                id: true,
+                version: true,
+                status: true,
+                calculatorId: true,
+                calculator: { select: { id: true, name: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!run) throw new NotFoundException('Training run not found.');
+    return run;
+  }
+  async cancel(id: string) {
+    const now = new Date();
+    // PostgreSQL rechecks the status predicate after a concurrent writer commits.
+    // Cancelling immediately fences claims, callbacks and recovery; it does not stop Python.
+    await this.prisma.trainingRun.updateMany({
+      where: { id, status: { in: ['QUEUED', 'RUNNING'] } },
+      data: {
+        status: 'CANCELLED',
+        cancelRequestedAt: now,
+        finishedAt: now,
+        leaseExpiresAt: null,
+      },
+    });
+    return this.detail(id);
+  }
+
   async claim(id: string) {
     const rows = await this.prisma.$queryRaw<
       {
@@ -178,6 +354,7 @@ export class TrainingService {
       updated_at = NOW(), attempt_count = attempt_count + 1,
       lease_expires_at = NOW() + ${this.settings.leaseSeconds} * INTERVAL '1 second'
       WHERE id = ${id}::uuid AND status = 'QUEUED'
+        AND cancel_requested_at IS NULL
         AND dataset_snapshot IS NOT NULL AND dataset_snapshot <> 'null'::jsonb
         AND dataset_frozen_at IS NOT NULL AND attempt_count < ${this.settings.maxAttempts}
       RETURNING id, attempt_count AS attempt, lease_expires_at AS "leaseExpiresAt"`;
@@ -205,7 +382,7 @@ export class TrainingService {
     const updated = await this.prisma.$executeRaw`UPDATE training_runs
       SET lease_expires_at = NOW() + ${this.settings.leaseSeconds} * INTERVAL '1 second', updated_at = NOW()
       WHERE id = ${id}::uuid AND status = 'RUNNING' AND attempt_count = ${attempt}
-        AND lease_expires_at > NOW()`;
+        AND cancel_requested_at IS NULL AND lease_expires_at > NOW()`;
     if (!updated)
       throw new ConflictException({
         code: 'TRAINING_ATTEMPT_STALE',
@@ -236,6 +413,7 @@ export class TrainingService {
       where: {
         id,
         status: 'RUNNING',
+        cancelRequestedAt: null,
         attemptCount: body.attempt,
         leaseExpiresAt: { gt: new Date() },
       },

@@ -9,6 +9,7 @@ import { CalculatorsService } from '@/calculators/calculators.service';
 @Module({
   imports: [PrismaModule, AuthModule],
   controllers: [CalculatorsController, CalculatorManagementController],
+  exports: [CalculatorManagementService],
   providers: [CalculatorsService, CalculatorManagementService],
 })
 export class CalculatorsModule {}
