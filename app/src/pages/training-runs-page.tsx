@@ -1,3 +1,4 @@
+import { NewTrainingDialog } from "@/components/training/new-training-dialog";
 import { useSearchParams } from "react-router-dom";
 import {
   parseTrainingListQuery,
@@ -10,11 +11,16 @@ export function TrainingRunsPage() {
   const parsed = parseTrainingListQuery(params);
   return (
     <div className="mx-auto w-full max-w-[1440px] space-y-8 px-4 py-6 sm:px-8 sm:py-8">
-      <header className="space-y-2">
-        <h1 className="text-2xl font-semibold tracking-tight">Training runs</h1>
-        <p className="max-w-3xl text-sm leading-6 text-muted-foreground">
-          Review training progress and proposed scoring models.
-        </p>
+      <header className="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0 flex-1 space-y-2">
+          <h1 className="text-2xl font-semibold tracking-tight">
+            Training runs
+          </h1>
+          <p className="max-w-3xl text-sm leading-6 text-muted-foreground">
+            Review training progress and proposed scoring models.
+          </p>
+        </div>
+        <NewTrainingDialog />
       </header>
       {parsed.success ? (
         <TrainingRunsTable
