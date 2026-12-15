@@ -1,16 +1,14 @@
+import type { ComponentProps } from "react";
+import type { Badge } from "@/components/ui/badge";
 import type { TrainingStatus } from "@/schemas/training.schema";
 
 export const trainingStatuses: Record<
   TrainingStatus,
-  { label: string; color: string }
+  { label: string; variant: ComponentProps<typeof Badge>["variant"] }
 > = {
-  QUEUED: { label: "Queued", color: "bg-muted text-muted-foreground" },
-  RUNNING: { label: "Running", color: "bg-primary/10 text-primary" },
-  SUCCEEDED: {
-    label: "Succeeded",
-    color:
-      "bg-green-50 text-green-700 dark:bg-green-950/50 dark:text-green-400",
-  },
-  FAILED: { label: "Failed", color: "bg-destructive/10 text-destructive" },
-  CANCELLED: { label: "Cancelled", color: "bg-muted text-muted-foreground" },
+  QUEUED: { label: "Queued", variant: "secondary" },
+  RUNNING: { label: "Running", variant: "default" },
+  SUCCEEDED: { label: "Succeeded", variant: "success" },
+  FAILED: { label: "Failed", variant: "destructive" },
+  CANCELLED: { label: "Cancelled", variant: "secondary" },
 };

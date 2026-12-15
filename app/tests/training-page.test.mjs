@@ -267,8 +267,41 @@ test("table displays all five statuses, version links, run link and paginated to
   assert.equal(container.querySelector("h1").textContent, "Training runs");
   assert.equal(container.querySelectorAll("tbody tr").length, 5);
   assert.ok(container.textContent.includes("Clinical score"));
-  assert.ok(container.textContent.includes("Questionnaire v1"));
-  assert.ok(container.textContent.includes("Model v1"));
+  const firstCells = container.querySelector("tbody tr").querySelectorAll("td");
+  assert.equal(firstCells[2].textContent.trim(), "v1");
+  assert.equal(firstCells[3].textContent.trim(), "v1");
+  const badgeVariants = [
+    "secondary",
+    "default",
+    "success",
+    "destructive",
+    "secondary",
+  ];
+  for (const [i, row] of [
+    ...container.querySelectorAll("tbody tr"),
+  ].entries()) {
+    const cells = row.querySelectorAll("td");
+    assert.equal(
+      cells[4]
+        .querySelector('[data-slot="badge"]')
+        .getAttribute("data-variant"),
+      badgeVariants[i],
+    );
+    assert.equal(cells[5].children.length, 1);
+    assert.equal(cells[5].firstElementChild.tagName, "TIME");
+    assert.equal(
+      cells[5].firstElementChild.getAttribute("datetime"),
+      f.timestamp,
+    );
+    assert.equal(
+      cells[5].textContent.trim(),
+      new Intl.DateTimeFormat("en-US", {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+      }).format(new Date(f.timestamp)),
+    );
+  }
   for (const label of ["Queued", "Running", "Succeeded", "Failed", "Cancelled"])
     assert.ok(container.textContent.includes(label));
   assert.ok(

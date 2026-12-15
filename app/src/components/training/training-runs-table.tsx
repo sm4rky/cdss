@@ -1,3 +1,4 @@
+import { Badge } from "@/components/ui/badge";
 import { trainingFilterCount } from "@/lib/training-list-query";
 import { Link } from "react-router-dom";
 import { DateWithTooltip } from "@/components/shared/date-with-tooltip";
@@ -25,11 +26,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-const timeFormat = new Intl.DateTimeFormat("en-US", {
-  hour: "numeric",
-  minute: "2-digit",
-});
-
 type Props = {
   query: TrainingListQuery;
   onChange: (query: TrainingListQuery) => void;
@@ -160,7 +156,7 @@ export function TrainingRunsTable({ query, onChange }: Props) {
                   </TableCell>
                   <TableCell className="tabular-nums">
                     <Link className="hover:underline" to={path}>
-                      Questionnaire v{version.version}
+                      v{version.version}
                     </Link>
                   </TableCell>
                   <TableCell className="tabular-nums">
@@ -168,23 +164,14 @@ export function TrainingRunsTable({ query, onChange }: Props) {
                       className="hover:underline"
                       to={`${path}/models/${run.baseModelVersionId}`}
                     >
-                      Model v{run.baseModelVersion.version}
+                      v{run.baseModelVersion.version}
                     </Link>
                   </TableCell>
                   <TableCell>
-                    <span
-                      className={`inline-flex rounded-md px-2 py-1 text-xs font-medium ${status.color}`}
-                    >
-                      {status.label}
-                    </span>
+                    <Badge variant={status.variant}>{status.label}</Badge>
                   </TableCell>
                   <TableCell className="tabular-nums">
-                    <div className="space-y-1">
-                      <DateWithTooltip value={run.createdAt} />
-                      <div className="text-xs text-muted-foreground">
-                        {timeFormat.format(new Date(run.createdAt))}
-                      </div>
-                    </div>
+                    <DateWithTooltip value={run.createdAt} />
                   </TableCell>
                 </TableRow>
               );
