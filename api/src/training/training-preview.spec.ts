@@ -7,11 +7,12 @@ import { randomUUID } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@/generated/prisma/client';
 import { PrismaService } from '@/prisma/prisma.service';
-import { TrainingService } from './training.service';
-import { TrainingDispatcher } from './training-dispatcher';
-import { CreateTrainingRunDto } from './training.dto';
-import type { WorkerPayload } from './worker-payload';
-import { assignSplits, planSplits } from './dataset';
+import { TrainingService } from '@/training/training.service';
+import { TrainingDispatcher } from '@/training/training-dispatcher';
+import { TrainingEventsService } from '@/training/training-events.service';
+import { CreateTrainingRunDto } from '@/training/training.dto';
+import type { WorkerPayload } from '@/training/worker-payload';
+import { assignSplits, planSplits } from '@/training/dataset';
 const fixture = JSON.parse(
   readFileSync(
     resolve(__dirname, '../../../worker/tests/fixtures/ordinal.json'),
@@ -66,19 +67,31 @@ function setup() {
     assessment: { findMany: jest.fn().mockResolvedValue(rows) },
     trainingRun: {
       create: jest
-        .fn()
+        .fn<
+          Promise<{ id: string; status: 'QUEUED' }>,
+          [{ data: { datasetSnapshot: WorkerPayload } }]
+        >()
         .mockResolvedValue({ id: randomUUID(), status: 'QUEUED' }),
     },
     trainingSample: {
-      createMany: jest.fn().mockResolvedValue({ count: rows.length }),
+      createMany: jest
+        .fn<Promise<{ count: number }>, [{ data: unknown[] }]>()
+        .mockResolvedValue({ count: rows.length }),
     },
   };
-  const prisma = { $transaction: jest.fn(async (fn) => fn(tx)) };
+  const prisma = {
+    $transaction: jest.fn((fn: (client: typeof tx) => Promise<unknown>) =>
+      fn(tx),
+    ),
+  };
   const dispatcher = { kick: jest.fn() };
+  const events = new TrainingEventsService();
+  const changed = jest.spyOn(events, 'statusChanged');
   const service = new TrainingService(
     prisma as unknown as PrismaService,
     new ConfigService(),
     dispatcher as unknown as TrainingDispatcher,
+    events,
   );
   const input: CreateTrainingRunDto = {
     calculatorVersionId: base.calculatorVersionId,
@@ -90,10 +103,40 @@ function setup() {
       ordinal: fixture.ordinal,
     },
   };
-  return { service, tx, rows, input, dispatcher, actor: randomUUID() };
+  return {
+    service,
+    tx,
+    rows,
+    input,
+    dispatcher,
+    changed,
+    prisma,
+    actor: randomUUID(),
+  };
 }
 
 describe('Shared dataset preparation and preview', () => {
+  it('publishes QUEUED only after snapshot transaction commits, never on rollback', async () => {
+    const { service, tx, input, actor, changed, prisma, dispatcher } = setup();
+    prisma.$transaction.mockImplementationOnce(async (fn) => {
+      const run = await fn(tx);
+      expect(changed).not.toHaveBeenCalled();
+      return run;
+    });
+    const run = await service.createRun(input, actor);
+    expect(changed).toHaveBeenCalledWith(run.id, 'QUEUED');
+    changed.mockClear();
+    dispatcher.kick.mockClear();
+    prisma.$transaction.mockImplementationOnce(async (fn) => {
+      await fn(tx);
+      throw new Error('Commit failed');
+    });
+    await expect(service.createRun(input, actor)).rejects.toThrow(
+      'Commit failed',
+    );
+    expect(changed).not.toHaveBeenCalled();
+    expect(dispatcher.kick).not.toHaveBeenCalled();
+  });
   it.each([
     { TRAIN: 60, VALIDATION: 20, TEST: 20 },
     { TRAIN: 34, VALIDATION: 33, TEST: 33 },
@@ -121,8 +164,8 @@ describe('Shared dataset preparation and preview', () => {
         }),
       );
       await service.createRun(input, actor);
-      const snapshot = tx.trainingRun.create.mock.calls[0][0].data
-        .datasetSnapshot as WorkerPayload;
+      const snapshot =
+        tx.trainingRun.create.mock.calls[0][0].data.datasetSnapshot;
       expect(preview.consideredAssessmentCount).toBe(fixture.samples.length);
       expect(preview.eligibleSampleCount).toBe(snapshot.samples.length);
       expect(preview.labelCounts).toEqual(

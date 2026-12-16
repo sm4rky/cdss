@@ -28,14 +28,14 @@ export class AccessTokenGuard implements CanActivate {
     }
 
     try {
-      const { sub } = await this.cognito.verifyAccessToken(accessToken);
+      const { sub, exp } = await this.cognito.verifyAccessToken(accessToken);
 
       if (typeof sub !== 'string' || !sub) {
         throw new UnauthorizedException('The access token is invalid.');
       }
 
       // Attach the verified identity for the controller.
-      request.auth = { sub, accessToken };
+      request.auth = { sub, accessToken, expiresAt: exp * 1000 };
       return true;
     } catch (error) {
       // Check signing-key failures before the general JWT error.

@@ -18,6 +18,7 @@ import type { CreateTrainingRunDto } from '@/training/training.dto';
 import type { WorkerPayload } from '@/training/worker-payload';
 import type { Prisma } from '@/generated/prisma/client';
 import { TrainingDispatcher } from '@/training/training-dispatcher';
+import { TrainingEventsService } from '@/training/training-events.service';
 import { RabbitmqService } from '@/rabbitmq/rabbitmq.service';
 
 // Explicit disposable database only. No fallback to application DATABASE_URL.
@@ -897,8 +898,9 @@ describe('Training snapshot + internal API (real PostgreSQL)', () => {
         TRAINING_REDELIVERY_MS: '1000',
       });
       const rabbit = new RabbitmqService(config);
-      const dispatch = new TrainingDispatcher(prisma, rabbit, config);
-      const liveService = new TrainingService(prisma, config, dispatch);
+      const events = app.get(TrainingEventsService);
+      const dispatch = new TrainingDispatcher(prisma, rabbit, config, events);
+      const liveService = new TrainingService(prisma, config, dispatch, events);
       const run = await liveService.createRun(input, actor);
       await dispatch.dispatchDue(); // Not yet connected: creation and snapshot still committed.
       expect(

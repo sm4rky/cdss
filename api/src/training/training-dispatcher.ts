@@ -9,6 +9,7 @@ import { Prisma } from '@/generated/prisma/client';
 import { PrismaService } from '@/prisma/prisma.service';
 import { RabbitmqService } from '@/rabbitmq/rabbitmq.service';
 import { trainingConfig } from '@/training/training.config';
+import { TrainingEventsService } from '@/training/training-events.service';
 
 @Injectable()
 export class TrainingDispatcher implements OnModuleInit, OnApplicationShutdown {
@@ -22,6 +23,7 @@ export class TrainingDispatcher implements OnModuleInit, OnApplicationShutdown {
     private readonly prisma: PrismaService,
     private readonly rabbit: RabbitmqService,
     config: ConfigService,
+    private readonly events: TrainingEventsService,
   ) {
     this.settings = trainingConfig(config);
   }
@@ -53,7 +55,7 @@ export class TrainingDispatcher implements OnModuleInit, OnApplicationShutdown {
       cancelRequestedAt: null,
       OR: [{ leaseExpiresAt: { lte: now } }, { leaseExpiresAt: null }],
     };
-    await this.prisma.trainingRun.updateMany({
+    const failed = await this.prisma.trainingRun.updateManyAndReturn({
       where: { ...expired, attemptCount: { gte: this.settings.maxAttempts } },
       data: {
         status: 'FAILED',
@@ -61,11 +63,15 @@ export class TrainingDispatcher implements OnModuleInit, OnApplicationShutdown {
         errorCode: 'WORKER_ATTEMPTS_EXHAUSTED',
         leaseExpiresAt: null,
       },
+      select: { id: true, status: true },
     });
-    await this.prisma.trainingRun.updateMany({
+    for (const run of failed) this.events.statusChanged(run.id, run.status);
+    const requeued = await this.prisma.trainingRun.updateManyAndReturn({
       where: { ...expired, attemptCount: { lt: this.settings.maxAttempts } },
       data: { status: 'QUEUED', leaseExpiresAt: null },
+      select: { id: true, status: true },
     });
+    for (const run of requeued) this.events.statusChanged(run.id, run.status);
     if (!this.rabbit.isAvailable()) return;
     await this.rabbit.ensureTrainingQueue(this.settings.queue);
     const due = {

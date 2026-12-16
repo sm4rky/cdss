@@ -1,0 +1,53 @@
+import {
+  Injectable,
+  type MessageEvent,
+  type BeforeApplicationShutdown,
+} from '@nestjs/common';
+import { Observable, Subject } from 'rxjs';
+import type { TrainingStatus } from '@/generated/prisma/client';
+
+export interface TrainingStatusChanged {
+  trainingRunId: string;
+  status: TrainingStatus;
+}
+
+// In-process invalidation notifications, not a durable event log.
+@Injectable()
+export class TrainingEventsService implements BeforeApplicationShutdown {
+  private readonly events = new Subject<MessageEvent>();
+
+  statusChanged(trainingRunId: string, status: TrainingStatus): void {
+    this.events.next({
+      type: 'training-run.status-changed',
+      data: { trainingRunId, status } satisfies TrainingStatusChanged,
+    });
+  }
+
+  stream(expiresAt: number): Observable<MessageEvent> {
+    return new Observable((subscriber) => {
+      // Register before ready: clients can now refetch to cover disconnected changes.
+      subscriber.add(
+        this.events.subscribe({
+          next: (event) => subscriber.next(event),
+          complete: () => subscriber.complete(),
+        }),
+      );
+      const heartbeat = setInterval(() => {
+        subscriber.next({ type: 'heartbeat', data: {} });
+      }, 20_000);
+      const expiry = setTimeout(
+        () => subscriber.complete(),
+        Math.max(0, Math.min(expiresAt - Date.now(), 2_147_483_647)),
+      );
+      subscriber.add(() => {
+        clearInterval(heartbeat);
+        clearTimeout(expiry);
+      });
+      subscriber.next({ type: 'ready', data: {} });
+    });
+  }
+
+  beforeApplicationShutdown(): void {
+    this.events.complete();
+  }
+}

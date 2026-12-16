@@ -4,5 +4,6 @@ export type AuthenticatedRequest = FastifyRequest & {
   auth: {
     sub: string;
     accessToken: string;
+    expiresAt?: number;
   };
 };

@@ -18,6 +18,7 @@ import { PrismaService } from '@/prisma/prisma.service';
 import { TrainingListQueryDto } from '@/training/training-list.dto';
 import { ConfigService } from '@nestjs/config';
 import { TrainingDispatcher } from '@/training/training-dispatcher';
+import { TrainingEventsService } from '@/training/training-events.service';
 
 describe('Clinician training HTTP boundary', () => {
   let app: NestFastifyApplication;
@@ -176,6 +177,7 @@ describe('Training list read boundary', () => {
       prisma as unknown as PrismaService,
       new ConfigService(),
       {} as TrainingDispatcher,
+      new TrainingEventsService(),
     );
     const q = Object.assign(new TrainingListQueryDto(), {
       calculatorId: randomUUID(),

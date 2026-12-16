@@ -1,5 +1,5 @@
 import { dateRange } from '@/assessments/assessments.service';
-import { TrainingListQueryDto } from './training-list.dto';
+import { TrainingListQueryDto } from '@/training/training-list.dto';
 import {
   BadRequestException,
   ConflictException,
@@ -28,6 +28,7 @@ import { trainingConfig } from '@/training/training.config';
 import { TrainingDispatcher } from '@/training/training-dispatcher';
 import { validateResult } from '@/training/training-result';
 import type { WorkerPayload } from '@/training/worker-payload';
+import { TrainingEventsService } from '@/training/training-events.service';
 
 // JSON serialization deliberately strips class instances and undefined fields.
 function json(value: unknown): Prisma.InputJsonValue {
@@ -41,6 +42,7 @@ export class TrainingService {
     private readonly prisma: PrismaService,
     config: ConfigService,
     private readonly dispatcher: TrainingDispatcher,
+    private readonly events: TrainingEventsService,
   ) {
     this.settings = trainingConfig(config);
   }
@@ -84,6 +86,7 @@ export class TrainingService {
       },
       { isolationLevel: 'RepeatableRead', timeout: 15000 },
     );
+    this.events.statusChanged(run.id, run.status);
     this.dispatcher.kick(); // Only after commit; polling recovers a crash before this call.
     return run;
   }
@@ -331,7 +334,7 @@ export class TrainingService {
     const now = new Date();
     // PostgreSQL rechecks the status predicate after a concurrent writer commits.
     // Cancelling immediately fences claims, callbacks and recovery; it does not stop Python.
-    await this.prisma.trainingRun.updateMany({
+    const updated = await this.prisma.trainingRun.updateMany({
       where: { id, status: { in: ['QUEUED', 'RUNNING'] } },
       data: {
         status: 'CANCELLED',
@@ -340,6 +343,7 @@ export class TrainingService {
         leaseExpiresAt: null,
       },
     });
+    if (updated.count) this.events.statusChanged(id, TrainingStatus.CANCELLED);
     return this.detail(id);
   }
 
@@ -371,6 +375,7 @@ export class TrainingService {
         message: 'Training run cannot be claimed.',
       });
     }
+    this.events.statusChanged(id, TrainingStatus.RUNNING);
     return {
       ...rows[0],
       status: TrainingStatus.RUNNING,
@@ -449,6 +454,7 @@ export class TrainingService {
         message: 'Training attempt is no longer active.',
       });
     }
+    this.events.statusChanged(id, body.status);
     return {
       id,
       status: body.status,

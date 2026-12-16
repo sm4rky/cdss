@@ -1,6 +1,6 @@
 import { AuthModule } from '@/auth/auth.module';
 import { CalculatorsModule } from '@/calculators/calculators.module';
-import { TrainingController } from './training.controller';
+import { TrainingController } from '@/training/training.controller';
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { PrismaModule } from '@/prisma/prisma.module';
@@ -9,6 +9,11 @@ import { TrainingService } from '@/training/training.service';
 import { TrainingWorkerGuard } from '@/training/training-worker.guard';
 import { RabbitmqModule } from '@/rabbitmq/rabbitmq.module';
 import { TrainingDispatcher } from '@/training/training-dispatcher';
+import { TrainingEventsService } from '@/training/training-events.service';
+import {
+  TrainingEventsController,
+  TrainingEventsGuard,
+} from '@/training/training-events.controller';
 
 @Module({
   imports: [
@@ -18,8 +23,18 @@ import { TrainingDispatcher } from '@/training/training-dispatcher';
     ConfigModule,
     RabbitmqModule,
   ],
-  controllers: [TrainingController, InternalTrainingController],
-  providers: [TrainingService, TrainingWorkerGuard, TrainingDispatcher],
+  controllers: [
+    TrainingController,
+    TrainingEventsController,
+    InternalTrainingController,
+  ],
+  providers: [
+    TrainingService,
+    TrainingWorkerGuard,
+    TrainingDispatcher,
+    TrainingEventsService,
+    TrainingEventsGuard,
+  ],
   exports: [TrainingService],
 })
 export class TrainingModule {}
