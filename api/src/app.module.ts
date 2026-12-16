@@ -6,6 +6,7 @@ import { AuthModule } from '@/auth/auth.module';
 import { CalculatorsModule } from '@/calculators/calculators.module';
 import { RabbitmqModule } from '@/rabbitmq/rabbitmq.module';
 import { TrainingModule } from '@/training/training.module';
+import { PushModule } from '@/push/push.module';
 
 @Module({
   imports: [
@@ -18,6 +19,7 @@ import { TrainingModule } from '@/training/training.module';
     AssessmentsModule,
     RabbitmqModule,
     TrainingModule,
+    PushModule,
   ],
 })
 export class AppModule {}
