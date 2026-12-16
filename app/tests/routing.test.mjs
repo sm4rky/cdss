@@ -1325,7 +1325,16 @@ test('option groups have independent references and submit API relative weights'
   assert.equal(container.querySelector(`#option-percent-${calculatorId}`).value, '25');
   assert.equal(container.querySelector(`#option-percent-${modelId}`).value, '75');
   await act(async () => container.querySelector(`[aria-label="Relative option weights for question 2"]`).click());
-  await selectOption(`reference-option-${modelId}`, 'Option 2: Fever');
+  assert.equal(container.querySelector(`#reference-option-${modelId}`), null);
+  const firstReference = container.querySelector('[aria-label="Use option 1 as reference for question 2"]');
+  const secondReference = container.querySelector('[aria-label="Use option 2 as reference for question 2"]');
+  await changeInput(container.querySelector(`#relative-option-${calculatorId}`), '0');
+  assert.equal(firstReference.disabled, true);
+  await changeInput(container.querySelector(`#relative-option-${calculatorId}`), '1');
+  assert.equal(firstReference.disabled, false);
+  await act(async () => secondReference.click());
+  assert.equal(secondReference.getAttribute('aria-pressed'), 'true');
+  assert.equal(firstReference.getAttribute('aria-pressed'), 'false');
   assert.equal(container.querySelector(`#relative-option-${modelId}`).value, '1');
   assert.equal(container.querySelector(`#relative-option-${calculatorId}`).value, '0.333333');
   assert.equal(container.querySelector('output[aria-label="Option percentage: Fever"]').textContent, '75%');

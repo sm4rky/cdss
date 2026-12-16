@@ -1,4 +1,5 @@
 import type { Questionnaire } from '@/schemas/calculator-management.schema';
+import { Target } from 'lucide-react';
 import {
   canReference,
   displayedPercentages,
@@ -10,13 +11,7 @@ import {
 import { WeightGroupControls } from '@/components/calculators/weight-group-controls';
 import { FieldError } from '@/components/shared/field-error';
 import { Input } from '@/components/ui/input';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
+import { Button } from '@/components/ui/button';
 
 export function OptionWeightsEditor({
   question,
@@ -37,10 +32,6 @@ export function OptionWeightsEditor({
 }) {
   const optionPercentages = displayedPercentages(optionGroup);
   const options = [...question.options].sort((a, b) => a.position - b.position);
-  const optionItems = options.map((option, index) => ({
-    value: option.id,
-    label: `Option ${index + 1}: ${option.label}`,
-  }));
   function optionReference(id: string) {
     const result = referenceWeight(optionGroup, id);
     if (result.error)
@@ -63,42 +54,6 @@ export function OptionWeightsEditor({
           onOptions(value);
         }}
       />
-      {optionGroup.relativeMode && (
-        <div className="max-w-sm space-y-2">
-          <label
-            htmlFor={`reference-option-${question.id}`}
-            className="block text-sm font-medium"
-          >
-            Reference option
-          </label>
-          <Select
-            value={optionGroup.referenceId}
-            items={optionItems}
-            disabled={disabled}
-            onValueChange={(id) => {
-              if (id) optionReference(id);
-            }}
-          >
-            <SelectTrigger
-              id={`reference-option-${question.id}`}
-              className="w-full data-[size=default]:h-10"
-            >
-              <SelectValue placeholder="Select a positive option weight" />
-            </SelectTrigger>
-            <SelectContent>
-              {optionItems.map((item, index) => (
-                <SelectItem
-                  key={item.value}
-                  value={item.value}
-                  disabled={!canReference(optionGroup.entries[index])}
-                >
-                  {item.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      )}
       <ol className="space-y-5">
         {options.map((option, index) => {
           const entry = optionGroup.entries[index];
@@ -117,27 +72,54 @@ export function OptionWeightsEditor({
                     >
                       Relative weight
                     </label>
-                    <Input
-                      id={`relative-option-${option.id}`}
-                      aria-label={`Relative option weight: ${option.label}`}
-                      className="h-10"
-                      inputMode="decimal"
-                      autoComplete="off"
-                      value={entry.relative}
-                      aria-invalid={!!error}
-                      aria-describedby={
-                        error ? `option-error-${option.id}` : undefined
-                      }
-                      onChange={(event) => {
-                        onOptions(
-                          editRelative(
-                            optionGroup,
-                            option.id,
-                            event.target.value,
-                          ),
-                        );
-                      }}
-                    />
+                    <div className="flex gap-2">
+                      <Input
+                        id={`relative-option-${option.id}`}
+                        aria-label={`Relative option weight: ${option.label}`}
+                        className="h-10 min-w-0"
+                        inputMode="decimal"
+                        autoComplete="off"
+                        value={entry.relative}
+                        aria-invalid={!!error}
+                        aria-describedby={
+                          error ? `option-error-${option.id}` : undefined
+                        }
+                        onChange={(event) => {
+                          onOptions(
+                            editRelative(
+                              optionGroup,
+                              option.id,
+                              event.target.value,
+                            ),
+                          );
+                        }}
+                      />
+                      <Button
+                        type="button"
+                        variant={
+                          optionGroup.referenceId === option.id
+                            ? 'secondary'
+                            : 'outline'
+                        }
+                        className="size-10"
+                        size="icon"
+                        aria-label={`Use option ${option.position} as reference for question ${question.position}`}
+                        aria-pressed={optionGroup.referenceId === option.id}
+                        title={
+                          canReference(entry)
+                            ? 'Set this weight to 1 and rescale the others'
+                            : 'A positive weight is required'
+                        }
+                        disabled={disabled || !canReference(entry)}
+                        onClick={() => optionReference(option.id)}
+                      >
+                        <Target
+                          className="size-4"
+                          strokeWidth={1.5}
+                          aria-hidden
+                        />
+                      </Button>
+                    </div>
                   </div>
                 )}
                 <div className="space-y-2">
