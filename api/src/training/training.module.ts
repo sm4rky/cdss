@@ -1,4 +1,5 @@
 import { AuthModule } from '@/auth/auth.module';
+import { PushModule } from '@/push/push.module';
 import { CalculatorsModule } from '@/calculators/calculators.module';
 import { TrainingController } from '@/training/training.controller';
 import { Module } from '@nestjs/common';
@@ -22,6 +23,7 @@ import {
     PrismaModule,
     ConfigModule,
     RabbitmqModule,
+    PushModule,
   ],
   controllers: [
     TrainingController,

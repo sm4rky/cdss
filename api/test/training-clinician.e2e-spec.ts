@@ -1,3 +1,4 @@
+import type { NotificationsService } from '@/push/notifications.service';
 jest.mock('@/training/training-dispatcher', () => ({
   TrainingDispatcher: class {},
 }));
@@ -178,6 +179,7 @@ describe('Training list read boundary', () => {
       new ConfigService(),
       {} as TrainingDispatcher,
       new TrainingEventsService(),
+      {} as NotificationsService,
     );
     const q = Object.assign(new TrainingListQueryDto(), {
       calculatorId: randomUUID(),

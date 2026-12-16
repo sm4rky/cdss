@@ -1,8 +1,8 @@
 # Web Push backend
 
 This module provides authenticated device registration and a shared, durable
-notification sender. It does not connect training events, expose a notification
-inbox, or implement the browser/service worker integration.
+notification sender. Training terminal transitions now use it. The notification
+inbox and browser/service worker integration are separate steps.
 
 ## Configuration
 
@@ -117,6 +117,28 @@ is created. Users without devices still retain their in-app notification.
 Creation is not an event deduplication API: the future domain integration must
 create one notification for each committed transition, including callback retries.
 There is no public endpoint for sending notifications to other users.
+
+## Training integration
+
+New transitions to SUCCEEDED and FAILED notify the run's `requestedById`:
+
+| Type | Title | URL |
+| --- | --- | --- |
+| `TRAINING_SUCCEEDED` | Training completed | `/training/:id` |
+| `TRAINING_FAILED` | Training failed | `/training/:id` |
+
+Both the worker result callback and exhausted-attempt recovery create the
+notification and its deliveries inside the transaction updating the run. Only
+the conditional update winner enqueues a notification. Repeated callbacks and
+concurrent recovery do not create duplicates; failed enqueue rolls back the
+status/report changes too. SSE status events are emitted after commit.
+
+Cancelled runs, intermediate retries, stale/invalid callbacks, and replayed
+callbacks for runs completed before this integration do not create notifications.
+Bodies contain generic text and the run link, without reports, errors or patient
+data. Provider delivery is asynchronous: its failure does not undo completion of
+the training run. Notifications are retained even when push is disabled or the
+requester has no registered devices.
 
 ## Delivery behavior
 

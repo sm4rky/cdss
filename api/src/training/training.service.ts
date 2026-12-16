@@ -28,7 +28,11 @@ import { trainingConfig } from '@/training/training.config';
 import { TrainingDispatcher } from '@/training/training-dispatcher';
 import { validateResult } from '@/training/training-result';
 import type { WorkerPayload } from '@/training/worker-payload';
-import { TrainingEventsService } from '@/training/training-events.service';
+import {
+  TrainingEventsService,
+  trainingNotification,
+} from '@/training/training-events.service';
+import { NotificationsService } from '@/push/notifications.service';
 
 // JSON serialization deliberately strips class instances and undefined fields.
 function json(value: unknown): Prisma.InputJsonValue {
@@ -43,6 +47,7 @@ export class TrainingService {
     config: ConfigService,
     private readonly dispatcher: TrainingDispatcher,
     private readonly events: TrainingEventsService,
+    private readonly notifications: NotificationsService,
   ) {
     this.settings = trainingConfig(config);
   }
@@ -414,26 +419,38 @@ export class TrainingService {
         attempt: run.attemptCount,
         alreadyCompleted: true,
       };
-    const updated = await this.prisma.trainingRun.updateMany({
-      where: {
-        id,
-        status: 'RUNNING',
-        cancelRequestedAt: null,
-        attemptCount: body.attempt,
-        leaseExpiresAt: { gt: new Date() },
-      },
-      data: {
-        status: body.status,
-        finishedAt: new Date(),
-        leaseExpiresAt: null,
-        ...(body.status === 'SUCCEEDED'
-          ? {
-              proposedFormula: json(body.proposedFormula),
-              report: json(body.report),
-              errorCode: null,
-            }
-          : { errorCode: body.errorCode }),
-      },
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.trainingRun.updateMany({
+        where: {
+          id,
+          status: 'RUNNING',
+          cancelRequestedAt: null,
+          attemptCount: body.attempt,
+          leaseExpiresAt: { gt: new Date() },
+        },
+        data: {
+          status: body.status,
+          finishedAt: new Date(),
+          leaseExpiresAt: null,
+          ...(body.status === 'SUCCEEDED'
+            ? {
+                proposedFormula: json(body.proposedFormula),
+                report: json(body.report),
+                errorCode: null,
+              }
+            : { errorCode: body.errorCode }),
+        },
+      });
+      if (updated.count)
+        await this.notifications.create(
+          trainingNotification({
+            id,
+            requestedById: run.requestedById,
+            status: body.status,
+          }),
+          tx,
+        );
+      return updated;
     });
     if (!updated.count) {
       const current = await this.prisma.trainingRun.findUnique({

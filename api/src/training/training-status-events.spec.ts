@@ -1,3 +1,5 @@
+import type { NotificationsService } from '@/push/notifications.service';
+import type { Prisma } from '@/generated/prisma/client';
 jest.mock('@/training/training-dispatcher', () => ({
   TrainingDispatcher: class {},
 }));
@@ -12,6 +14,7 @@ import { TrainingEventsService } from '@/training/training-events.service';
 function setup() {
   const run = {
     id: 'run',
+    requestedById: 'clinician',
     status: 'RUNNING',
     attemptCount: 1,
     datasetSnapshot: JSON.parse(
@@ -29,6 +32,13 @@ function setup() {
     $queryRaw: jest.fn().mockResolvedValue([{ id: 'run', attempt: 1 }]),
     $executeRaw: jest.fn().mockResolvedValue(1),
   };
+  const notifications = { create: jest.fn().mockResolvedValue(undefined) };
+  Object.assign(prisma, {
+    $transaction: jest.fn(
+      (fn: (tx: Prisma.TransactionClient) => Promise<unknown>) =>
+        fn(prisma as unknown as Prisma.TransactionClient),
+    ),
+  });
   const events = new TrainingEventsService();
   const changed = jest.spyOn(events, 'statusChanged');
   const service = new TrainingService(
@@ -36,6 +46,7 @@ function setup() {
     new ConfigService(),
     {} as TrainingDispatcher,
     events,
+    notifications as unknown as NotificationsService,
   );
   return { run, prisma, service, changed };
 }

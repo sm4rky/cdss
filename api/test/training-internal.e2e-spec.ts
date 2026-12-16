@@ -1,3 +1,4 @@
+import { NotificationsService } from '@/push/notifications.service';
 import { CognitoService } from '@/auth/cognito.service';
 import { ValidationPipe } from '@nestjs/common';
 import { CalculatorManagementService } from '@/calculators/calculator-management.service';
@@ -78,6 +79,7 @@ describe('Training snapshot + internal API (real PostgreSQL)', () => {
               DATABASE_URL: process.env.TRAINING_TEST_DATABASE_URL,
               TRAINING_WORKER_TOKEN: token,
               RABBITMQ_ENABLED: 'false',
+              PUSH_ENABLED: 'false',
             }),
           ],
         }),
@@ -331,6 +333,9 @@ describe('Training snapshot + internal API (real PostgreSQL)', () => {
           });
           await tx.calculatorVersion.deleteMany({ where: { calculatorId } });
           await tx.calculator.delete({ where: { id: calculatorId } });
+          await tx.notification.deleteMany({
+            where: { user: { sub: { startsWith: marker } } },
+          });
           await tx.user.deleteMany({ where: { sub: { startsWith: marker } } });
         });
     } finally {
@@ -921,8 +926,20 @@ describe('Training snapshot + internal API (real PostgreSQL)', () => {
       });
       const rabbit = new RabbitmqService(config);
       const events = app.get(TrainingEventsService);
-      const dispatch = new TrainingDispatcher(prisma, rabbit, config, events);
-      const liveService = new TrainingService(prisma, config, dispatch, events);
+      const dispatch = new TrainingDispatcher(
+        prisma,
+        rabbit,
+        config,
+        events,
+        app.get(NotificationsService),
+      );
+      const liveService = new TrainingService(
+        prisma,
+        config,
+        dispatch,
+        events,
+        app.get(NotificationsService),
+      );
       const run = await liveService.createRun(input, actor);
       await dispatch.dispatchDue(); // Not yet connected: creation and snapshot still committed.
       expect(

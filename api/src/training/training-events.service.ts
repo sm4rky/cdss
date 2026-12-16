@@ -5,10 +5,28 @@ import {
 } from '@nestjs/common';
 import { Observable, Subject } from 'rxjs';
 import type { TrainingStatus } from '@/generated/prisma/client';
+import type { NewNotification } from '@/push/notifications.service';
 
 export interface TrainingStatusChanged {
   trainingRunId: string;
   status: TrainingStatus;
+}
+
+export function trainingNotification(run: {
+  id: string;
+  requestedById: string;
+  status: 'SUCCEEDED' | 'FAILED';
+}): NewNotification {
+  const succeeded = run.status === 'SUCCEEDED';
+  return {
+    userId: run.requestedById,
+    type: `TRAINING_${run.status}`,
+    title: succeeded ? 'Training completed' : 'Training failed',
+    body: succeeded
+      ? 'Your training results are ready.'
+      : 'Your training run failed. Open the run for details.',
+    url: `/training/${run.id}`,
+  };
 }
 
 // In-process invalidation notifications, not a durable event log.

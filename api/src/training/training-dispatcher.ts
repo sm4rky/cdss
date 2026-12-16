@@ -9,7 +9,11 @@ import { Prisma } from '@/generated/prisma/client';
 import { PrismaService } from '@/prisma/prisma.service';
 import { RabbitmqService } from '@/rabbitmq/rabbitmq.service';
 import { trainingConfig } from '@/training/training.config';
-import { TrainingEventsService } from '@/training/training-events.service';
+import {
+  TrainingEventsService,
+  trainingNotification,
+} from '@/training/training-events.service';
+import { NotificationsService } from '@/push/notifications.service';
 
 @Injectable()
 export class TrainingDispatcher implements OnModuleInit, OnApplicationShutdown {
@@ -24,6 +28,7 @@ export class TrainingDispatcher implements OnModuleInit, OnApplicationShutdown {
     private readonly rabbit: RabbitmqService,
     config: ConfigService,
     private readonly events: TrainingEventsService,
+    private readonly notifications: NotificationsService,
   ) {
     this.settings = trainingConfig(config);
   }
@@ -55,15 +60,23 @@ export class TrainingDispatcher implements OnModuleInit, OnApplicationShutdown {
       cancelRequestedAt: null,
       OR: [{ leaseExpiresAt: { lte: now } }, { leaseExpiresAt: null }],
     };
-    const failed = await this.prisma.trainingRun.updateManyAndReturn({
-      where: { ...expired, attemptCount: { gte: this.settings.maxAttempts } },
-      data: {
-        status: 'FAILED',
-        finishedAt: now,
-        errorCode: 'WORKER_ATTEMPTS_EXHAUSTED',
-        leaseExpiresAt: null,
-      },
-      select: { id: true, status: true },
+    const failed = await this.prisma.$transaction(async (tx) => {
+      const failed = await tx.trainingRun.updateManyAndReturn({
+        where: { ...expired, attemptCount: { gte: this.settings.maxAttempts } },
+        data: {
+          status: 'FAILED',
+          finishedAt: now,
+          errorCode: 'WORKER_ATTEMPTS_EXHAUSTED',
+          leaseExpiresAt: null,
+        },
+        select: { id: true, status: true, requestedById: true },
+      });
+      for (const run of failed)
+        await this.notifications.create(
+          trainingNotification({ ...run, status: 'FAILED' }),
+          tx,
+        );
+      return failed;
     });
     for (const run of failed) this.events.statusChanged(run.id, run.status);
     const requeued = await this.prisma.trainingRun.updateManyAndReturn({

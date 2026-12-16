@@ -1,3 +1,4 @@
+import type { NotificationsService } from '@/push/notifications.service';
 jest.mock('@/rabbitmq/rabbitmq.service', () => ({ RabbitmqService: class {} }));
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '@/prisma/prisma.service';
@@ -11,11 +12,20 @@ describe('Recovery status events', () => {
     const prisma = {
       trainingRun: {
         updateManyAndReturn: jest.fn<
-          Promise<{ id: string; status: TrainingStatus }[]>,
+          Promise<
+            { id: string; status: TrainingStatus; requestedById: string }[]
+          >,
           [Prisma.TrainingRunUpdateManyAndReturnArgs]
         >(),
       },
     };
+    const notifications = { create: jest.fn().mockResolvedValue(undefined) };
+    Object.assign(prisma, {
+      $transaction: jest.fn(
+        (fn: (tx: Prisma.TransactionClient) => Promise<unknown>) =>
+          fn(prisma as unknown as Prisma.TransactionClient),
+      ),
+    });
     const events = new TrainingEventsService();
     const changed = jest.spyOn(events, 'statusChanged');
     const dispatcher = new TrainingDispatcher(
@@ -23,17 +33,22 @@ describe('Recovery status events', () => {
       { isAvailable: () => false } as RabbitmqService,
       new ConfigService(),
       events,
+      notifications as unknown as NotificationsService,
     );
     return { prisma, dispatcher, changed };
   }
   it('publishes only IDs returned by committed conditional updates, even if RabbitMQ is unavailable', async () => {
     const { prisma, dispatcher, changed } = setup();
     prisma.trainingRun.updateManyAndReturn
-      .mockResolvedValueOnce([{ id: 'exhausted', status: 'FAILED' }])
+      .mockResolvedValueOnce([
+        { id: 'exhausted', status: 'FAILED', requestedById: 'clinician' },
+      ])
       .mockImplementationOnce(() => {
         expect(changed).toHaveBeenCalledWith('exhausted', 'FAILED');
         expect(changed).not.toHaveBeenCalledWith('retry', 'QUEUED');
-        return Promise.resolve([{ id: 'retry', status: 'QUEUED' }]);
+        return Promise.resolve([
+          { id: 'retry', status: 'QUEUED', requestedById: 'clinician' },
+        ]);
       });
     await dispatcher.dispatchDue();
     expect(changed.mock.calls).toEqual([
@@ -45,7 +60,7 @@ describe('Recovery status events', () => {
         status: 'RUNNING',
         cancelRequestedAt: null,
       });
-      expect(args.select).toEqual({ id: true, status: true });
+      expect(args.select).toMatchObject({ id: true, status: true });
     }
   });
   it('publishes nothing for cancelled/completed rows excluded by the update or a failed write', async () => {

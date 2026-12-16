@@ -1,3 +1,4 @@
+import type { NotificationsService } from '@/push/notifications.service';
 jest.mock('@/training/training-dispatcher', () => ({
   TrainingDispatcher: class {},
 }));
@@ -92,6 +93,7 @@ function setup() {
     new ConfigService(),
     dispatcher as unknown as TrainingDispatcher,
     events,
+    {} as NotificationsService,
   );
   const input: CreateTrainingRunDto = {
     calculatorVersionId: base.calculatorVersionId,
