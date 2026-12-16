@@ -11,15 +11,19 @@ export default defineConfig({
 
     VitePWA({
       registerType: 'prompt',
+      includeAssets: ['apple-touch-icon.png', 'favicon.svg'],
 
       manifest: {
+        id: '/',
         name: 'CDSS',
         short_name: 'CDSS',
         description: 'Clinical research and decision support',
+        lang: 'en',
         theme_color: '#ffffff',
         background_color: '#ffffff',
         display: 'standalone',
         start_url: '/',
+        scope: '/',
 
         icons: [
           {
@@ -31,6 +35,7 @@ export default defineConfig({
             src: '/pwa-512x512.png',
             sizes: '512x512',
             type: 'image/png',
+            purpose: 'any maskable',
           },
         ],
       },
