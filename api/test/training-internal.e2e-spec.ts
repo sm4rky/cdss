@@ -15,8 +15,9 @@ import { TrainingModule } from '@/training/training.module';
 import { PrismaService } from '@/prisma/prisma.service';
 import { TrainingService } from '@/training/training.service';
 import type { CreateTrainingRunDto } from '@/training/training.dto';
+import type { ScoringDto } from '@/calculators/management.dto';
 import type { WorkerPayload } from '@/training/worker-payload';
-import type { Prisma } from '@/generated/prisma/client';
+import { Prisma } from '@/generated/prisma/client';
 import { TrainingDispatcher } from '@/training/training-dispatcher';
 import { TrainingEventsService } from '@/training/training-events.service';
 import { RabbitmqService } from '@/rabbitmq/rabbitmq.service';
@@ -793,7 +794,28 @@ describe('Training snapshot + internal API (real PostgreSQL)', () => {
       source: 'TRAINING',
       parentModelId: input.baseModelVersionId,
       trainingRunId: run.id,
-      ...output.proposedFormula,
+      questionRules: expect.arrayContaining(
+        (output.proposedFormula as unknown as ScoringDto).questionRules.map(
+          (r) => ({
+            ...r,
+            weight: new Prisma.Decimal(r.weight).toString(),
+            optionRules: expect.arrayContaining(
+              r.optionRules.map((o) => ({
+                ...o,
+                weight: new Prisma.Decimal(o.weight).toString(),
+              })),
+            ),
+          }),
+        ),
+      ),
+      decisionRules: expect.arrayContaining(
+        (output.proposedFormula as unknown as ScoringDto).decisionRules.map(
+          (r) => ({
+            ...r,
+            minScore: new Prisma.Decimal(r.minScore).toString(),
+          }),
+        ),
+      ),
     });
     expect(
       await prisma.modelVersion.count({ where: { trainingRunId: run.id } }),
@@ -1167,6 +1189,7 @@ describe('Training snapshot + internal API (real PostgreSQL)', () => {
       'ordinal',
       'questionnaireVersionId',
       'samples',
+      'scoringVersion',
     ]);
     expect(after.body).not.toContain('reviewerId');
     expect(after.body).not.toContain('labelProvenance');

@@ -46,19 +46,16 @@ def test_real_nest_scoring_parity(payload):
         if q["type"] == "MULTI_SELECT":
             add([{"questionId": q["id"], "value": []}])
             add([{"questionId": q["id"], "value": [o["id"] for o in q["options"]]}])
-    # Half-up score = 20 * 0.333335 / 2 = 3.33335 -> 3.3334.
+    # Two-decimal percentages and question weights round half-up at four places.
     near = copy.deepcopy(formula)
-    near["questionRules"][1]["optionRules"][0]["weight"] = "0.333335"
+    near["questionRules"][1]["optionRules"][0]["weight"] = "16.67"
+    near["questionRules"][1]["optionRules"][1]["weight"] = "83.33"
+    near["questionRules"][1]["optionRules"][2]["weight"] = "0"
     answer = [{"questionId": questions[1]["id"], "value": questions[1]["options"][0]["id"]}]
-    for threshold in ("3.3333", "3.3334", "3.3335"):
+    for threshold in ("3.3339", "3.3340", "3.3341"):
         near["decisionRules"][1]["minScore"] = threshold
         near["decisionRules"][2]["minScore"] = threshold
         add(answer, near)
-    # Tied max and tiny perturbations on either side must use the actual maximum.
-    for weight in ("1.999999", "2", "2.000001"):
-        tied = copy.deepcopy(formula)
-        tied["questionRules"][1]["optionRules"][1]["weight"] = weight
-        add(answer, tied)
     all_zero = copy.deepcopy(formula)
     for r in all_zero["decisionRules"]:
         r["minScore"] = "0"
@@ -79,7 +76,7 @@ def test_real_nest_scoring_parity(payload):
         actual[-len(payload["samples"]) - 1]["decisionOptionId"]
         == model["decisionOptions"][-1]["id"]
     )
-    assert any(c["score"] == "3.3334" for c in actual)
+    assert any(c["score"] == "3.3340" for c in actual)
 
 
 def test_candidate_selected_serializable_and_no_test_leakage(payload):
@@ -218,7 +215,7 @@ def test_invalid_solver_candidate_reported(payload, monkeypatch):
     assert result["report"]["selection"] == "BASELINE_RETAINED"
 
 
-def test_parameter_constraints_and_ratio_invariance(payload):
+def test_parameter_constraints_and_percentage_roundtrip(payload):
     model = payload["baseModel"]
     order = payload["ordinal"]["decisionOptionIds"]
     parameters = Parameters(model, order)
@@ -229,7 +226,9 @@ def test_parameter_constraints_and_ratio_invariance(payload):
         for o in r["optionRules"]:
             o["weight"] = str(float(o["weight"]) * 7)
     other = Parameters(scaled, order)
-    assert np.allclose(parameters.initial, other.initial)
+    assert not np.allclose(parameters.initial, other.initial)
+    with pytest.raises(TrainingInputError):
+        validate_formula(scaled, scaled["formula"])
     for sample in payload["samples"]:
         assert score(model, formula, sample["answers"]) == score(
             model, model["formula"], sample["answers"]
@@ -246,3 +245,24 @@ def test_cli(payload, tmp_path):
     )
     assert result.returncode == 2
     assert json.loads(result.stderr)["error"]["code"] == "TRAINING_INPUT_ERROR"
+
+
+def test_reject_legacy_snapshot_even_when_weights_sum_to_100(payload):
+    del payload["scoringVersion"]
+    with pytest.raises(TrainingInputError, match="Legacy option scoring"):
+        train(payload)
+
+
+def test_option_percentages_contribute_directly(payload):
+    model = payload["baseModel"]
+    formula = copy.deepcopy(model["formula"])
+    rule = formula["questionRules"][1]
+    for option, weight in zip(rule["optionRules"], ["25", "75", "0"], strict=True):
+        option["weight"] = weight
+    # This question has 20 points: selecting the largest option gives 15, not 20.
+    result = score(
+        model,
+        formula,
+        [{"questionId": rule["questionId"], "value": rule["optionRules"][1]["questionOptionId"]}],
+    )
+    assert result["score"] == "15.0000"

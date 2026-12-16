@@ -5,7 +5,7 @@ import {
 } from "@/schemas/pagination.schema";
 import {
   modelSchema,
-  scoringRequestSchema,
+  storedScoringFormulaSchema,
   versionStatusSchema,
 } from "@/schemas/calculator-management.schema";
 
@@ -192,7 +192,7 @@ export const trainingRunDetailSchema = z.object({
   ...runFields,
   config: trainingConfigSchema,
   datasetFrozenAt: timestamp.nullable(),
-  proposedFormula: scoringRequestSchema.nullable(),
+  proposedFormula: storedScoringFormulaSchema.nullable(),
   report: trainingReportSchema.nullable(),
   resultModel: resultModel.extend({ calculatorVersionId: z.uuid() }).nullable(),
   baseModelVersion: baseModel.extend({

@@ -186,7 +186,7 @@ describe('Assessments and feedback (PostgreSQL)', () => {
                   index === 1 || index === 2
                     ? q.options.map((o, j) => ({
                         questionOptionId: o.id,
-                        weight: j === 0 ? '1' : '3',
+                        weight: j === 0 ? '25' : '75',
                       }))
                     : [],
               },
@@ -266,7 +266,7 @@ describe('Assessments and feedback (PostgreSQL)', () => {
       score([
         { questionId: qs[1].id, value: qs[1].options[0].id },
       ]).score.toString(),
-    ).toBe('8.3333');
+    ).toBe('6.25');
     expect(
       score([
         { questionId: qs[2].id, value: [qs[2].options[0].id] },
@@ -286,7 +286,7 @@ describe('Assessments and feedback (PostgreSQL)', () => {
             ? q.options[1].id
             : q.options.map((o) => o.id),
     }));
-    expect(score(all).score.toString()).toBe('100');
+    expect(score(all).score.toString()).toBe('93.75');
     expect(score(all).decision.label).toBe('High');
     const broken = { ...model, questionScoringRules: [] };
     expect(() => scoreAssessment(broken, new Map())).toThrow(
@@ -302,7 +302,7 @@ describe('Assessments and feedback (PostgreSQL)', () => {
         })),
       })),
     };
-    expect(() => scoreAssessment(zero, new Map())).toThrow('denominator');
+    expect(() => scoreAssessment(zero, new Map())).toThrow('sum to 100');
   });
   it('rounds the total before threshold comparison and rejects unsupported configurations', () => {
     const qs = model.calculatorVersion.questions;
@@ -310,7 +310,7 @@ describe('Assessments and feedback (PostgreSQL)', () => {
       ...model,
       decisionScoringRules: model.decisionScoringRules.map((r, i) => ({
         ...r,
-        minScore: new Prisma.Decimal(i ? '8.3333' : '0'),
+        minScore: new Prisma.Decimal(i ? '6.25' : '0'),
       })),
     };
     expect(

@@ -274,10 +274,11 @@ test('draft schemas keep decimal strings and enforce column scale without forcin
   );
   for (const value of ['100.001', '101', 'NaN', '-1', 100])
     assert.equal(schema.questionWeightSchema.safeParse(value).success, false);
-  for (const value of ['1.0000001', '1000000000000', 'Infinity'])
+  for (const value of ['0.001', '101', '1.0000001', '1000000000000', 'Infinity'])
     assert.equal(schema.optionWeightSchema.safeParse(value).success, false);
   assert.equal(schema.questionWeightSchema.parse('33.30'), '33.30');
-  assert.equal(schema.optionWeightSchema.parse('0.000001'), '0.000001');
+  assert.equal(schema.optionWeightSchema.parse('25.50'), '25.50');
+  assert.equal(schema.relativeWeightSchema.parse('0.000001'), '0.000001');
   assert.equal(schema.minScoreSchema.safeParse('0.00001').success, false);
 });
 test('Axios errors retain status and nested field for future UI forms', async () => {

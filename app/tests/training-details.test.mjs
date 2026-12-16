@@ -162,8 +162,8 @@ test('formula comparison matches parameters by IDs, orders real text and keeps t
   assert.ok(html.indexOf('Symptoms') < html.indexOf('Any symptom'));
   assert.match(html, /\+5 pp/);
   assert.match(html, /\+0.0001/);
-  assert.match(html, /\(25%\)/);
-  assert.match(html, /\(75%\)/);
+  assert.match(html, />25%<\//);
+  assert.match(html, />75%<\//);
   assert.match(html, /Unchanged/);
   assert.match(html, />Total</);
   assert.doesNotMatch(html, /Base range|Candidate range|Empty range/);

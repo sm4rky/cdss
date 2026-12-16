@@ -185,7 +185,7 @@ async function main() {
       [run.id, derived.id],
     );
 
-    // Boundaries are inclusive, and relative option weights may exceed one.
+    // Both question and option percentages have inclusive 0..100 boundaries.
     for (const [table, column, idColumn, id, values] of [
       ['model_question_scoring_rules', 'weight', 'id', rule.id, ['0', '100']],
       [
@@ -193,7 +193,7 @@ async function main() {
         'weight',
         'question_option_id',
         option.id,
-        ['0', '2'],
+        ['0', '100'],
       ],
       [
         'model_decision_scoring_rules',
@@ -227,7 +227,7 @@ async function main() {
         'weight',
         'question_option_id',
         option.id,
-        ['-0.000001', 'NaN'],
+        ['-0.01', '100.01', 'NaN'],
       ],
       [
         'model_decision_scoring_rules',

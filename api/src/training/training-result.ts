@@ -81,6 +81,13 @@ export function formulaCheck(
   payload: WorkerPayload,
   value: unknown,
 ): ScoringDto {
+  if (
+    payload.scoringVersion !== 2 &&
+    payload.baseModel.formula.questionRules.some((r) => r.optionRules.length)
+  )
+    throw new BadRequestException(
+      'This run uses legacy option scoring. Create a new training run.',
+    );
   object(value);
   keys(value, ['questionRules', 'decisionRules']);
   const formula = plainToInstance(ScoringDto, value);
@@ -165,10 +172,9 @@ function ties(formula: ScoringDto) {
 function movement(base: ScoringDto, formula: ScoringDto) {
   const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
   const options = (f: ScoringDto) =>
-    f.questionRules.flatMap((r) => {
-      const sum = r.optionRules.reduce((n, o) => n + Number(o.weight), 0);
-      return r.optionRules.map((o) => Number(o.weight) / sum);
-    });
+    f.questionRules.flatMap((r) =>
+      r.optionRules.map((o) => Number(o.weight) / 100),
+    );
   const squared = (a: number[], b: number[]) =>
     mean(a.map((v, i) => (v - b[i]) ** 2));
   const groups = [

@@ -62,10 +62,7 @@ function optionValues(
     ),
   );
   return new Map(
-    options.map((o, i) => [
-      o.id,
-      { weight: rules.get(o.id), share: shares[i] || undefined },
-    ]),
+    options.map((o, i) => [o.id, shares[i] || undefined]),
   );
 }
 export function TrainingFormulaComparison({
@@ -184,10 +181,6 @@ export function TrainingFormulaComparison({
       {optionQuestions.length > 0 && (
         <div className="space-y-3">
           <h3 className="text-sm font-medium">Option weights</h3>
-          <p className="text-xs text-muted-foreground">
-            Weights are relative within each question. Percentages show their
-            share of the question's option weights.
-          </p>
           <div className="divide-y">
             {optionQuestions.map(({ question, base: a, result: b }) => (
               <details key={question.id} className="py-4 first:pt-0">
@@ -206,7 +199,7 @@ export function TrainingFormulaComparison({
                           Training result
                         </TableHead>
                         <TableHead className="text-right">
-                          Share change
+                          Change
                         </TableHead>
                       </TableRow>
                     </TableHeader>
@@ -219,25 +212,15 @@ export function TrainingFormulaComparison({
                               {o.label}
                             </TableCell>
                             <TableCell className="text-right tabular-nums">
-                              {value(a.get(o.id)?.weight)}
-                              {a.get(o.id)?.share !== undefined && (
-                                <span className="ml-2 text-xs text-muted-foreground">
-                                  ({a.get(o.id)?.share}%)
-                                </span>
-                              )}
+                              {value(a.get(o.id), '%')}
                             </TableCell>
                             <TableCell className="text-right tabular-nums">
-                              {value(b.get(o.id)?.weight)}
-                              {b.get(o.id)?.share !== undefined && (
-                                <span className="ml-2 text-xs text-muted-foreground">
-                                  ({b.get(o.id)?.share}%)
-                                </span>
-                              )}
+                              {value(b.get(o.id), '%')}
                             </TableCell>
                             <TableCell className="text-right tabular-nums">
                               <Change
-                                before={a.get(o.id)?.share}
-                                after={b.get(o.id)?.share}
+                                before={a.get(o.id)}
+                                after={b.get(o.id)}
                                 suffix=" pp"
                               />
                             </TableCell>

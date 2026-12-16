@@ -8,6 +8,7 @@ import type { AnswerDto } from '@/assessments/assessment.dto';
 import type { OrdinalOrderDto } from '@/training/training.dto';
 
 export type WorkerPayload = {
+  scoringVersion?: 2;
   questionnaireVersionId: string;
   baseModel: {
     modelVersionId: string;
@@ -51,7 +52,7 @@ export function basePayload(
           .sort((a, b) => a.questionOptionId.localeCompare(b.questionOptionId))
           .map((o) => ({
             questionOptionId: o.questionOptionId,
-            weight: o.weight.toFixed(6),
+            weight: o.weight.toFixed(2),
           })),
       };
     }),
@@ -86,6 +87,7 @@ export function basePayload(
       'Explicit business ordinal order must match decision positions.',
     );
   return {
+    scoringVersion: 2,
     questionnaireVersionId: q.id,
     baseModel: {
       modelVersionId: model.id,

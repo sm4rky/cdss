@@ -134,7 +134,7 @@ export function ModelScoringDetails({
                                             Not configured
                                           </span>
                                         ) : (
-                                          decimal(weight)
+                                          `${decimal(weight)}%`
                                         )}
                                       </TableCell>
                                     </TableRow>

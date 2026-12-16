@@ -90,8 +90,7 @@ GET /api/v1/calculators/:calculatorId returns calculator details with the comple
   `{ questionId, weight, scoringMethod, optionRules: [{ questionOptionId, weight }] }`.
   Decision rule: `{ decisionOptionId, minScore }`.
 - Decimal request and response values are strings. Question weights: 0..100,
-  at most 2 fractional digits. Option weights: nonnegative, at most 12 integer
-  and 6 fractional digits. Thresholds: 0..100, at most 4 fractional digits.
+  at most 2 fractional digits. Option weights: 0..100, at most 2 fractional digits. Thresholds: 0..100, at most 4 fractional digits.
   Excess scale is rejected before persistence. Responses use canonical Decimal
   strings, e.g. `"100.00"` becomes `"100"`.
 - Questions, options, decisions and corresponding scoring rules are returned by
@@ -101,8 +100,8 @@ GET /api/v1/calculators/:calculatorId returns calculator details with the comple
 - Drafts can be incomplete. Model confirmation requires every rule, exactly 100
   total question weight, compatible methods and ordered thresholds starting at 0.
   SINGLE_SELECT uses SINGLE_OPTION; MULTI_SELECT uses SUM_SELECTED or ANY_SELECTED;
-  YES_NO uses YES_NO. Weighted methods require every option weight and a positive
-  denominator. YES_NO/ANY_SELECTED do not accept option weights on confirmation.
+  YES_NO uses YES_NO. Weighted methods require every option weight and exactly 100% total
+  option weight per question. YES_NO/ANY_SELECTED do not accept option weights on confirmation.
   NUMBER drafts are allowed; model confirmation reports that scoring is unsupported.
 - READY content is immutable. Confirm is idempotent and does not publish.
   Clone only a READY questionnaire or a MANUAL READY model in the same scope.

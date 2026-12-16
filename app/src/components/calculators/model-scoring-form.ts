@@ -1,6 +1,7 @@
 import { thresholdErrors } from '@/components/calculators/decision-thresholds';
 import {
   optionWeightSchema,
+  relativeWeightSchema,
   questionWeightSchema,
   type Model,
   type Questionnaire,
@@ -11,7 +12,6 @@ import {
   createWeightGroup,
   displayedPercentages,
   percentageTotal,
-  relativePayload,
   type WeightGroup,
 } from '@/components/calculators/relative-weights';
 
@@ -67,7 +67,7 @@ export function initialScoringValues(
                     (item) => item.questionOptionId === option.id,
                   )?.weight ?? '',
             })),
-          false,
+          true,
         ),
       ]),
     ),
@@ -107,7 +107,7 @@ export function scoringSubmission(
         return;
       }
       const schema = group.relativeMode
-        ? optionWeightSchema
+        ? relativeWeightSchema
         : questionWeightSchema;
       if (!schema.safeParse(raw).success)
         errors[`${prefix}.${entry.id}`] = group.relativeMode
@@ -131,7 +131,7 @@ export function scoringSubmission(
     if (!weight) {
       if (
         usesOptions(method) &&
-        relativePayload(values.options[entry.id]).some((value) => value)
+        displayedPercentages(values.options[entry.id]).some((value) => value)
       )
         errors[`questions.${entry.id}`] =
           'Enter a question weight before setting option weights.';
@@ -149,12 +149,8 @@ export function scoringSubmission(
       errors[`method.${entry.id}`] = 'Choose a compatible scoring method.';
     const options = values.options[entry.id];
     if (usesOptions(method))
-      validateGroup(
-        options,
-        `options.${entry.id}`,
-        options.relativeMode || options.percentEdited,
-      );
-    const payload = relativePayload(options);
+      validateGroup(options, `options.${entry.id}`, true);
+    const payload = displayedPercentages(options);
     const optionRules = usesOptions(method)
       ? options.entries.flatMap((option, i) =>
           payload[i]
@@ -162,12 +158,11 @@ export function scoringSubmission(
             : [],
         )
       : [];
-    // API option weights are relative values, not percentages.
     if (usesOptions(method)) {
       payload.forEach((value, i) => {
         if (value && !optionWeightSchema.safeParse(value).success)
           errors[`options.${entry.id}.${options.entries[i].id}`] =
-            'Use a nonnegative weight with up to 6 decimal places.';
+            'Use 0-100 with up to 2 decimal places.';
       });
       if (
         confirm &&

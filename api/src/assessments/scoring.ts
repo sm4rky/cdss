@@ -109,18 +109,21 @@ export function scoreAssessment(model: ExecutionModel, answers: ValidAnswers) {
       q.options.some(
         (o) => !options.some((r) => r.questionOptionId === o.id),
       ) ||
-      options.some((o) => !o.weight.isFinite() || o.weight.lt(0))
+      options.some(
+        (o) =>
+          !o.weight.isFinite() ||
+          o.weight.lt(0) ||
+          o.weight.gt(100) ||
+          o.weight.decimalPlaces() > 2,
+      )
     )
       config(`Incomplete or invalid option rules: ${q.id}`);
-    const denominator =
-      r.scoringMethod === 'SINGLE_OPTION'
-        ? options.reduce(
-            (max, o) => Prisma.Decimal.max(max, o.weight),
-            new Prisma.Decimal(0),
-          )
-        : options.reduce((sum, o) => sum.plus(o.weight), new Prisma.Decimal(0));
-    if (!denominator.gt(0))
-      config(`Invalid normalization denominator: ${q.id}`);
+    if (
+      !options
+        .reduce((sum, o) => sum.plus(o.weight), new Prisma.Decimal(0))
+        .eq(100)
+    )
+      config(`Option weights must sum to 100: ${q.id}`);
     const selected = Array.isArray(value)
       ? value
       : typeof value === 'string'
@@ -129,7 +132,7 @@ export function scoreAssessment(model: ExecutionModel, answers: ValidAnswers) {
     const numerator = options
       .filter((o) => selected.includes(o.questionOptionId))
       .reduce((sum, o) => sum.plus(o.weight), new Prisma.Decimal(0));
-    total = total.plus(numerator.div(denominator).mul(r.weight));
+    total = total.plus(numerator.div(100).mul(r.weight));
   }
   const score = total.toDecimalPlaces(4, Prisma.Decimal.ROUND_HALF_UP);
   if (!score.isFinite() || score.lt(0) || score.gt(100))

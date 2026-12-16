@@ -1,4 +1,4 @@
-import { optionWeightSchema } from '@/schemas/calculator-management.schema';
+import { relativeWeightSchema } from '@/schemas/calculator-management.schema';
 
 // Fractions are JSON-safe so the form can compare dirty state without losing precision.
 type Fraction = { numerator: string; denominator: string };
@@ -20,7 +20,7 @@ function fraction(n: bigint, d: bigint): Fraction {
   return { numerator: String(n / divisor), denominator: String(d / divisor) };
 }
 function parse(value: string): Fraction | null {
-  if (!optionWeightSchema.safeParse(value.trim()).success) return null;
+  if (!relativeWeightSchema.safeParse(value.trim()).success) return null;
   const [whole, decimal = ''] = value.trim().split('.');
   const scale = 10n ** BigInt(decimal.length);
   return fraction(BigInt(whole) * scale + BigInt(decimal || '0'), scale);
@@ -86,15 +86,15 @@ export function normalizedPercentages(entries: WeightEntry[]): string[] {
 }
 export function createWeightGroup(
   items: { id: string; weight: string }[],
-  questionPercentages: boolean,
+  storedPercentages: boolean,
 ): WeightGroup {
   const entries = items.map(({ id, weight }) => ({
     id,
-    percentage: questionPercentages ? weight : '',
+    percentage: storedPercentages ? weight : '',
     relative: weight,
     exact: parse(weight),
   }));
-  const percentages = questionPercentages
+  const percentages = storedPercentages
     ? entries.map((entry) => entry.percentage)
     : normalizedPercentages(entries);
   return {
@@ -187,7 +187,7 @@ export function referenceWeight(
     entries.some(
       (entry) =>
         entry.exact &&
-        (!optionWeightSchema.safeParse(entry.relative).success ||
+        (!relativeWeightSchema.safeParse(entry.relative).success ||
           (entry.exact.numerator !== '0' &&
             parse(entry.relative)?.numerator === '0')),
     )
@@ -215,13 +215,6 @@ export function equalWeights(group: WeightGroup): WeightGroup {
       percentage: percentages[index],
     })),
   };
-}
-export function relativePayload(group: WeightGroup) {
-  return group.entries.map((entry) =>
-    group.percentEdited && !group.relativeMode
-      ? entry.percentage.trim()
-      : entry.relative.trim(),
-  );
 }
 export function percentageTotal(group: WeightGroup) {
   const sum = displayedPercentages(group).reduce((total, value) => {

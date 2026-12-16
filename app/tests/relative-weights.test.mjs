@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canReference, createWeightGroup, displayedPercentages, editPercentage, editRelative, equalWeights, normalizedPercentages, percentageTotal, referenceWeight, relativePayload, toggleRelative } from '@/components/calculators/relative-weights.ts';
+import { canReference, createWeightGroup, displayedPercentages, editPercentage, editRelative, equalWeights, normalizedPercentages, percentageTotal, referenceWeight, toggleRelative } from '@/components/calculators/relative-weights.ts';
 import { initialScoringValues, scoringSubmission } from '@/components/calculators/model-scoring-form.ts';
 
 const make = weights => createWeightGroup(weights.map((weight, index) => ({ id: `q${index}`, weight })), true);
@@ -52,15 +52,14 @@ test('percentage editing and toggling reseed relative weights without stale rati
   group = toggleRelative(group, false);
   assert.deepEqual(displayedPercentages(group), ['50', '50']);
 });
-test('option percentages are local to the question and API keeps relative values', () => {
+test('option relative inputs normalize to local percentages', () => {
   let group = createWeightGroup([{ id: 'a', weight: '1' }, { id: 'b', weight: '3' }], false);
   assert.deepEqual(displayedPercentages(group), ['25', '75']);
-  assert.deepEqual(relativePayload(group), ['1', '3']);
   group = toggleRelative(group, true);
   group = referenceWeight(group, 'b').group;
   assert.equal(group.entries[1].relative, '1');
   assert.deepEqual(displayedPercentages(group), ['25', '75']);
-  assert.deepEqual(relativePayload(equalWeights(group)), ['1', '1']);
+  assert.deepEqual(displayedPercentages(equalWeights(group)), ['50', '50']);
 });
 const questionnaire = { questions: [
   { id: 'q0', position: 1, type: 'YES_NO', options: [] },
@@ -68,15 +67,16 @@ const questionnaire = { questions: [
 ], decisionOptions: [{ id: 'low', position: 1 }, { id: 'high', position: 2 }] };
 const model = { questionRules: [
   { questionId: 'q0', weight: '80', scoringMethod: 'YES_NO', optionRules: [] },
-  { questionId: 'q1', weight: '20', scoringMethod: 'SINGLE_OPTION', optionRules: [{ questionOptionId: 'a', weight: '1' }, { questionOptionId: 'b', weight: '3' }] },
+  { questionId: 'q1', weight: '20', scoringMethod: 'SINGLE_OPTION', optionRules: [{ questionOptionId: 'a', weight: '25' }, { questionOptionId: 'b', weight: '75' }] },
 ], decisionRules: [{ decisionOptionId: 'low', minScore: '0' }, { decisionOptionId: 'high', minScore: '50' }] };
-test('submission sends question percentages and option ratios, not option percentages', () => {
+test('submission sends percentages for both question and option weights', () => {
   const values = initialScoringValues(questionnaire, model);
   values.questions = referenceWeight(toggleRelative(values.questions, true), 'q1').group;
+  values.options.q1 = referenceWeight(toggleRelative(values.options.q1, true), 'b').group;
   const result = scoringSubmission(values, questionnaire, true);
   assert.deepEqual(result.errors, {});
   assert.deepEqual(result.body.questionRules.map(rule => rule.weight), ['80', '20']);
-  assert.deepEqual(result.body.questionRules[1].optionRules.map(rule => rule.weight), ['1', '3']);
+  assert.deepEqual(result.body.questionRules[1].optionRules.map(rule => rule.weight), ['25', '75']);
   assert.equal(Number(displayedPercentages(values.options.q1)[1]) * 20 / 100, 15);
 });
 test('submission validates raw percent/relative inputs, totals and unsupported Number scoring', () => {

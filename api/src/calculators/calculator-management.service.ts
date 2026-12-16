@@ -573,12 +573,18 @@ export class CalculatorManagementService {
         r.optionRules.map((o) => o.questionOptionId),
         `questionRules[${i}].optionRules`,
       );
-      for (const [j, o] of r.optionRules.entries())
+      for (const [j, o] of r.optionRules.entries()) {
+        if (new Prisma.Decimal(o.weight).gt(100))
+          invalid(
+            `questionRules[${i}].optionRules[${j}].weight`,
+            'must be between 0 and 100',
+          );
         if (!q.options.some((x) => x.id === o.questionOptionId))
           invalid(
             `questionRules[${i}].optionRules[${j}].questionOptionId`,
             'not in this question',
           );
+      }
     }
     for (const [i, r] of body.decisionRules.entries()) {
       if (
@@ -729,15 +735,14 @@ export class CalculatorManagementService {
             `questions[${i}].optionRules`,
             'one weight is required for every option',
           );
-        // Nonnegative option weights: max > 0 and sum > 0 are equivalent here.
-        const denominator = r.optionScoringRules.reduce(
+        const total = r.optionScoringRules.reduce(
           (sum, o) => sum.plus(o.weight),
           new Prisma.Decimal(0),
         );
-        if (!denominator.gt(0))
+        if (!total.eq(100))
           invalid(
             `questions[${i}].optionRules`,
-            'normalization denominator must be positive',
+            'weights must sum to exactly 100',
           );
       } else if (r.optionScoringRules.length)
         invalid(

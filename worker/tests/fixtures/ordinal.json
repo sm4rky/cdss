@@ -87,15 +87,15 @@
           "optionRules": [
             {
               "questionOptionId": "00000000-0000-4000-8000-000000000015",
-              "weight": "1"
+              "weight": "20.00"
             },
             {
               "questionOptionId": "00000000-0000-4000-8000-000000000016",
-              "weight": "2"
+              "weight": "40.00"
             },
             {
               "questionOptionId": "00000000-0000-4000-8000-000000000017",
-              "weight": "2"
+              "weight": "40.00"
             }
           ]
         },
@@ -106,15 +106,15 @@
           "optionRules": [
             {
               "questionOptionId": "00000000-0000-4000-8000-00000000001f",
-              "weight": "1"
+              "weight": "20.00"
             },
             {
               "questionOptionId": "00000000-0000-4000-8000-000000000020",
-              "weight": "2"
+              "weight": "40.00"
             },
             {
               "questionOptionId": "00000000-0000-4000-8000-000000000021",
-              "weight": "2"
+              "weight": "40.00"
             }
           ]
         },
@@ -480,5 +480,6 @@
       "labelDecisionOptionId": "00000000-0000-4000-8000-000000000066",
       "split": "TEST"
     }
-  ]
+  ],
+  "scoringVersion": 2
 }

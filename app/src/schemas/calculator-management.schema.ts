@@ -61,7 +61,8 @@ export const questionWeightSchema = z
   .string()
   .regex(/^\d{1,3}(\.\d{1,2})?$/)
   .refine((v) => Number(v) <= 100, 'Weight must be between 0 and 100');
-export const optionWeightSchema = z.string().regex(/^\d{1,12}(\.\d{1,6})?$/);
+export const relativeWeightSchema = z.string().regex(/^\d{1,12}(\.\d{1,6})?$/);
+export const optionWeightSchema = questionWeightSchema;
 export const minScoreSchema = z
   .string()
   .regex(/^\d{1,3}(\.\d{1,4})?$/)
@@ -84,6 +85,12 @@ export const decisionRuleSchema = z.strictObject({
 export const scoringRequestSchema = z.strictObject({
   questionRules: z.array(questionRuleSchema),
   decisionRules: z.array(decisionRuleSchema),
+});
+// Frozen reports can contain legacy ratios; new scoring requests only accept percentages.
+export const storedScoringFormulaSchema = scoringRequestSchema.extend({
+  questionRules: z.array(questionRuleSchema.extend({
+    optionRules: z.array(optionRuleSchema.extend({ weight: relativeWeightSchema })),
+  })),
 });
 export const questionnaireSummarySchema = z.object({
   id: z.uuid(),

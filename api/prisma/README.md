@@ -31,12 +31,12 @@ seeds persistent application data.
 - Timestamps are `timestamptz(3)`; JSON fields use JSONB. Audit actors are
   required foreign keys named `created_by` and `updated_by` on calculators and
   versions.
-- Question weights are `numeric(5,2)` percentages. Scores/thresholds use
-  `numeric(7,4)`; relative option weights use `numeric(18,6)` and may exceed 1.
+- Question and option weights are `numeric(5,2)` percentages in 0..100.
+  Scores/thresholds use `numeric(7,4)`.
   Use Decimal arithmetic in services, including rounding at persistence
   boundaries.
 - SQL CHECKs enforce positive versions, bounded question
-  weights/scores/thresholds, nonnegative option weights and attempt counts, and
+  weights/scores/thresholds, bounded option weights and nonnegative attempt counts, and
   prevent self-parenting. NaN is rejected as well. Cross-row weight sums are
   deliberately unrestricted.
 - Version numbers are unique within their parent. Feedback is unique per
@@ -88,7 +88,7 @@ reads alone do not prevent concurrent changes.
   question. Every decision rule must use a decision from that model's calculator
   version.
 - On READY, require exact Decimal sum of question weights = 100, complete and
-  type-compatible scoring rules, valid denominators, and decision thresholds in
+  type-compatible scoring rules, option percentage totals, and decision thresholds in
   nondecreasing threshold order by decision position, with coverage starting at 0.
   Validate ordering/positions and any allowed answer combinations in the
   service. DRAFT must remain saveable with incomplete weights.
@@ -112,10 +112,10 @@ reads alone do not prevent concurrent changes.
   only after clinician confirmation of a successful run, within the base model's
   questionnaire. The unique `training_run_id` prevents duplicate acceptance.
 
-Scoring behavior for the later implementation: SINGLE_OPTION divides selected
-option weight by the largest option weight; SUM_SELECTED divides the selected
-sum by the maximum sum of a valid combination. YES_NO and ANY_SELECTED
-contribute either zero or the full question weight. Decision `min_score` is
+SINGLE_OPTION contributes question weight * selected option percentage / 100;
+SUM_SELECTED uses the sum of selected option percentages. Every weighted option
+group must sum to 100. YES_NO and ANY_SELECTED contribute zero or full question
+weight. Decision `min_score` is
 inclusive. Equal thresholds are allowed; the highest eligible decision position wins.
 
 ## Initial verification
@@ -129,3 +129,17 @@ npx prisma migrate diff --from-empty --to-schema prisma/schema.prisma --script -
 The committed migration adds an atomic BEGIN/COMMIT and the documented SQL
 CHECKs to the generated DDL. Keep those additions when regenerating an unapplied
 initial migration; never edit a migration once deployed to shared environments.
+
+## Option percentage migration
+
+`20261216000000_option_weight_percentages` normalizes existing option groups to
+100.00 using largest remainders (ties: option position, then ID), then changes
+the column to numeric(5,2) with a 0..100 check. All-zero draft groups stay zero
+and cannot be confirmed. This changes SINGLE_OPTION scoring for future assessments:
+question weight * selected option percentage / 100. SUM_SELECTED uses the sum of
+selected percentages. Existing assessment scores and frozen training snapshots,
+proposed formulas and reports remain unchanged.
+
+Deploy API, app and worker together after applying migrations. New frozen payloads
+carry `scoringVersion: 2`; legacy runs with weighted options must be retrained and
+cannot be accepted into a new draft. Existing linked models remain accessible.

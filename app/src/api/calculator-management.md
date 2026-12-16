@@ -49,7 +49,7 @@ Cognito access token. Read functions accept AbortSignal and hooks forward query
 cancellation. UUIDs are used in all paths and payload references.
 
 Weights and thresholds are strings. Question weight accepts 0..100 with scale 2;
-relative option weight has up to 12 integer/6 fractional digits; minScore accepts
+option weight is a 0..100 percentage with up to 2 fractional digits; minScore accepts
 0..100 with scale 4. Empty rule arrays can be saved as drafts. Confirmation sends
 the request to backend validation; it does not imply publication.
 

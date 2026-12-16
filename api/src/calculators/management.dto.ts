@@ -74,7 +74,7 @@ export class QuestionnaireDto {
 // Decimal inputs are strings; scale and precision are checked before PostgreSQL can round them.
 export class OptionRuleDto {
   @IsUUID() questionOptionId!: string;
-  @IsString() @Matches(/^\d{1,12}(\.\d{1,6})?$/) weight!: string;
+  @IsString() @Matches(/^\d{1,3}(\.\d{1,2})?$/) weight!: string;
 }
 export class QuestionRuleDto {
   @IsUUID() questionId!: string;

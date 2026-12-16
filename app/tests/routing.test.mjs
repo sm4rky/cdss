@@ -132,7 +132,7 @@ function modelFixture() {
   return { assessmentSummary: { totalSubmitted: 0, totalWithFeedback: 0 }, id: modelId, calculatorVersionId: versionId, version: 1, status: 'READY', source: 'MANUAL', parentModelId: null, trainingRunId: null, ...audit,
     questionRules: [
       { questionId: calculatorId, weight: '60.00', scoringMethod: 'YES_NO', optionRules: [] },
-      { questionId: modelId, weight: '40.00', scoringMethod: 'SINGLE_OPTION', optionRules: [{ questionOptionId: calculatorId, weight: '1.250000' }, { questionOptionId: modelId, weight: '0.000000' }] },
+      { questionId: modelId, weight: '40.00', scoringMethod: 'SINGLE_OPTION', optionRules: [{ questionOptionId: calculatorId, weight: '100.00' }, { questionOptionId: modelId, weight: '0.00' }] },
     ], decisionRules: [{ decisionOptionId: versionId, minScore: '0.0000' }] };
 }
 
@@ -1160,7 +1160,7 @@ test('model details show metadata, breadcrumbs and scoring matched by ID in ques
   assert.ok(rows[0].textContent.includes('First question'));
   assert.ok(rows[0].textContent.includes('60%'));
   assert.ok(rows[1].textContent.includes('40%'));
-  assert.deepEqual([...rows[1].querySelectorAll('tbody tr')].map(row => row.textContent), ['Cough1.25', 'Fever0']);
+  assert.deepEqual([...rows[1].querySelectorAll('tbody tr')].map(row => row.textContent), ['Cough100%', 'Fever0%']);
   assert.ok(rows[2].textContent.includes('Any selected'));
   assert.equal(rows[2].querySelector('table'), null);
   assert.ok(rows[2].textContent.includes('Dehydration'));
@@ -1250,7 +1250,7 @@ test('model details handle invalid IDs, missing models, access errors and retry'
   await waitFor(() => pageText() === 'Model not found');
 });
 
-function mockRelativeModelEditor({ failSave = false, failConfirm = false, initial = { ...modelFixture(), status: 'DRAFT', questionRules: modelFixture().questionRules.map(rule => rule.scoringMethod === 'SINGLE_OPTION' ? { ...rule, optionRules: [{ questionOptionId: calculatorId, weight: '1' }, { questionOptionId: modelId, weight: '3' }] } : rule) } } = {}) {
+function mockRelativeModelEditor({ failSave = false, failConfirm = false, initial = { ...modelFixture(), status: 'DRAFT', questionRules: modelFixture().questionRules.map(rule => rule.scoringMethod === 'SINGLE_OPTION' ? { ...rule, optionRules: [{ questionOptionId: calculatorId, weight: '25' }, { questionOptionId: modelId, weight: '75' }] } : rule) } } = {}) {
   let model = initial;
   managementTransport = async config => {
     if (config.url.endsWith('/scoring')) {
@@ -1318,7 +1318,7 @@ test('relative mode rejects totals above and below 100 without changing entered 
   assert.doesNotMatch(container.textContent, /Weights must total 100% before enabling relative weight/);
 });
 
-test('option groups have independent references and submit API relative weights', async () => {
+test('option groups have independent references and submit percentage weights', async () => {
   role = 'CLINICIAN'; auth = authenticated(); mockRelativeModelEditor();
   await mount(modelEditPath());
   await waitFor(() => !!container.querySelector(`#option-percent-${calculatorId}`));
@@ -1330,7 +1330,7 @@ test('option groups have independent references and submit API relative weights'
   const secondReference = container.querySelector('[aria-label="Use option 2 as reference for question 2"]');
   await changeInput(container.querySelector(`#relative-option-${calculatorId}`), '0');
   assert.equal(firstReference.disabled, true);
-  await changeInput(container.querySelector(`#relative-option-${calculatorId}`), '1');
+  await changeInput(container.querySelector(`#relative-option-${calculatorId}`), '25');
   assert.equal(firstReference.disabled, false);
   await act(async () => secondReference.click());
   assert.equal(secondReference.getAttribute('aria-pressed'), 'true');
@@ -1343,7 +1343,7 @@ test('option groups have independent references and submit API relative weights'
   await waitFor(() => !router.state.location.pathname.endsWith('/edit'));
   const body = JSON.parse(managementRequests.find(config => config.method === 'put').data);
   assert.deepEqual(body.questionRules.map(rule => rule.weight), ['60.00', '40.00']);
-  assert.deepEqual(body.questionRules[1].optionRules.map(rule => rule.weight), ['0.333333', '1']);
+  assert.deepEqual(body.questionRules[1].optionRules.map(rule => rule.weight), ['25', '75']);
   assert.equal(managementRequests.some(config => config.url.endsWith('/confirm')), false);
 });
 

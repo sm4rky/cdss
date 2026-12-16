@@ -28,6 +28,13 @@ const output = JSON.parse(
 ) as Omit<TestResult, 'attempt' | 'status'>;
 
 describe('Training result boundary', () => {
+  it('rejects legacy weighted snapshots even when their weights happen to sum to 100', () => {
+    const legacy = structuredClone(payload);
+    delete legacy.scoringVersion;
+    expect(() =>
+      validateResult({ attempt: 1, status: 'SUCCEEDED', ...output }, legacy),
+    ).toThrow('Invalid training result');
+  });
   it('accepts the real step-1 serialized output', () => {
     expect(
       validateResult({ attempt: 1, status: 'SUCCEEDED', ...output }, payload)

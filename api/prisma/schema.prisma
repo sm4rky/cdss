@@ -227,7 +227,7 @@ model ModelQuestionScoringRule {
 model ModelQuestionOptionScoringRule {
   modelQuestionScoringRuleId String                   @map("model_question_scoring_rule_id") @db.Uuid
   questionOptionId           String                   @map("question_option_id") @db.Uuid
-  weight                     Decimal                  @db.Decimal(18, 6)
+  weight                     Decimal                  @db.Decimal(5, 2)
   modelQuestionScoringRule   ModelQuestionScoringRule @relation(fields: [modelQuestionScoringRuleId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   questionOption             QuestionOption           @relation(fields: [questionOptionId], references: [id], onDelete: Restrict, onUpdate: NoAction)
 

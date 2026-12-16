@@ -89,14 +89,11 @@ def validate_formula(model, formula):
         weights = indexed(r["optionRules"], "questionOptionId")
         if r["scoringMethod"] in {"SINGLE_OPTION", "SUM_SELECTED"}:
             require(weights.keys() == options.keys(), "Incomplete/out-of-scope option rules")
-            denominator = sum(
-                (
-                    decimal(o["weight"], 6, Decimal("999999999999.999999"), 12)
-                    for o in weights.values()
-                ),
+            option_total = sum(
+                (decimal(o["weight"], 2, 100) for o in weights.values()),
                 Decimal(0),
             )
-            require(denominator > 0, "Option normalization denominator must be positive")
+            require(option_total == 100, "Option weights must sum to exactly 100")
         else:
             require(not weights, "Scoring method does not use option weights")
     require(total == 100, "Question weights must sum to exactly 100")
@@ -141,14 +138,12 @@ def _score(model, formula, answers):
                 fraction = Decimal(int(value is True or isinstance(value, list) and bool(value)))
             else:
                 options = r["optionRules"]
-                weights = [Decimal(o["weight"]) for o in options]
-                denominator = max(weights) if method == "SINGLE_OPTION" else sum(weights)
                 selected = value if isinstance(value, list) else [value]
                 numerator = sum(
                     (Decimal(o["weight"]) for o in options if o["questionOptionId"] in selected),
                     Decimal(0),
                 )
-                fraction = numerator / denominator
+                fraction = numerator / 100
             total += fraction * Decimal(r["weight"])
         total = total.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
     thresholds = {r["decisionOptionId"]: Decimal(r["minScore"]) for r in formula["decisionRules"]}
@@ -167,6 +162,11 @@ def score(model, formula, answers):
 
 def validate_input(payload):
     model = payload["baseModel"]
+    require(
+        payload.get("scoringVersion") == 2
+        or not any(r["optionRules"] for r in model["formula"]["questionRules"]),
+        "Legacy option scoring snapshot; create a new training run",
+    )
     uid(model["modelVersionId"])
     require(
         uid(payload["questionnaireVersionId"]) == uid(model["calculatorVersionId"]),
@@ -228,7 +228,7 @@ def single_option_ties(formula):
 
 
 class Parameters:
-    """Unit-scale groups. Option simplex removes scale ambiguity for both methods."""
+    """Question and option groups use unit-scale percentage simplexes."""
 
     def __init__(self, model, order):
         self.model = model
@@ -243,7 +243,7 @@ class Parameters:
             if r["optionRules"]:
                 start = len(initial)
                 weights = np.array([float(o["weight"]) for o in r["optionRules"]])
-                initial.extend(weights / weights.sum())
+                initial.extend(weights / 100)
                 group = slice(start, len(initial))
                 self.options.append((r, group))
         self.threshold_start = len(initial)
@@ -276,10 +276,7 @@ class Parameters:
                         for w, o in zip(weights, r["optionRules"], strict=True)
                         if o["questionOptionId"] in selected
                     )
-                    denominator = (
-                        weights.max() if r["scoringMethod"] == "SINGLE_OPTION" else weights.sum()
-                    )
-                    fraction = numerator / max(denominator, 1e-15)
+                    fraction = numerator
                 result[j] += x[i] * fraction
         return result
 
@@ -320,12 +317,12 @@ class Parameters:
                 r for r in formula["questionRules"] if r["questionId"] == original["questionId"]
             )
             weights = np.maximum(x[group], 0)
-            units = weights / weights.sum() * 1000000
+            units = weights / weights.sum() * 10000
             rounded = np.floor(units).astype(int)
-            for i in np.argsort(-(units - rounded), kind="stable")[: 1000000 - rounded.sum()]:
+            for i in np.argsort(-(units - rounded), kind="stable")[: 10000 - rounded.sum()]:
                 rounded[i] += 1
             for o, weight in zip(r["optionRules"], rounded, strict=True):
-                o["weight"] = f"{Decimal(int(weight)) / 1000000:.6f}"
+                o["weight"] = f"{Decimal(int(weight)) / 100:.2f}"
         thresholds = [0.0, *np.clip(x[self.threshold_start :], 0, 1)]
         by_id = {r["decisionOptionId"]: r for r in formula["decisionRules"]}
         for identity, threshold in zip(self.order, thresholds, strict=True):

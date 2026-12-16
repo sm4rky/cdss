@@ -645,7 +645,7 @@ describe('Calculator management (PostgreSQL)', () => {
         .statusCode,
     ).toBe(409);
   });
-  it('checks selection denominators, type compatibility, NUMBER, positions, and option scope', async () => {
+  it('checks option percentage totals, type compatibility, NUMBER, positions, and option scope', async () => {
     const v = await ok<QuestionnaireResponseDto>('POST', `/${c}/versions`, {});
     const selection = {
       questions: [
@@ -689,7 +689,7 @@ describe('Calculator management (PostgreSQL)', () => {
         { decisionOptionId: saved.decisionOptions[0].id, minScore: '0' },
       ],
     };
-    for (const weight of ['0.0000001', '1000000000000', '-1']) {
+    for (const weight of ['0.001', '101', '-1']) {
       body.questionRules[0].optionRules[0].weight = weight;
       expect(
         (await call('PUT', `${mPath(v.id, m.id)}/scoring`, body)).statusCode,
@@ -700,7 +700,7 @@ describe('Calculator management (PostgreSQL)', () => {
     expect(
       (await call('POST', `${mPath(v.id, m.id)}/confirm`)).statusCode,
     ).toBe(400);
-    body.questionRules[0].optionRules[0].weight = '1.123456';
+    body.questionRules[0].optionRules[0].weight = '100';
     body.questionRules[0].scoringMethod = 'YES_NO';
     await ok('PUT', `${mPath(v.id, m.id)}/scoring`, body);
     expect(
@@ -778,7 +778,7 @@ describe('Calculator management (PostgreSQL)', () => {
         method === 'SUM_SELECTED'
           ? saved.questions[0].options.map((o) => ({
               questionOptionId: o.id,
-              weight: '0.25',
+              weight: '50',
             }))
           : [];
       await ok('PUT', `${mPath(v.id, m.id)}/scoring`, body);

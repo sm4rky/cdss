@@ -43,6 +43,7 @@ name `optionScoringRules`). Decimal values are **strings**.
 
 | Field | Required contents |
 | --- | --- |
+| `scoringVersion` | `2` for percentage scoring; legacy weighted snapshots are rejected |
 | `questionnaireVersionId` | Must equal `baseModel.calculatorVersionId` |
 | `baseModel.modelVersionId` | Original model version UUID |
 | `baseModel.calculatorVersionId` | Questionnaire version UUID |
@@ -91,34 +92,31 @@ Source of truth reviewed:
 
 The real scorer uses Decimal precision 20 and ROUND_HALF_UP, matching Prisma's
 Decimal.js defaults. YES_NO and ANY_SELECTED contribute either zero or full
-question weight. SINGLE_OPTION divides selected weight by the actual maximum
-option weight (including tied maxima); SUM_SELECTED divides by the option weight
-sum. It rounds the total to four decimal places **before** threshold comparisons.
+question weight. SINGLE_OPTION contributes question weight * selected option
+percentage / 100; SUM_SELECTED uses the sum of selected option percentages.
+Each option group sums to 100.00, with at most two decimal places. The total is
+rounded to four decimal places **before** threshold comparisons.
 The eligible decision with highest position wins, including equal thresholds.
 
 Every candidate starts from the original model, with all parameter groups free:
 
 - Question weights: nonnegative unit simplex during fitting, exported to 0..100
   with two decimal places and sum exactly 100.00.
-- Weighted options only: each question's option ratios live on a unit simplex.
-  This removes the arbitrary multiplicative scale for both scoring methods and
-  keeps denominators positive. SINGLE_OPTION still divides by `max`, not sum.
-  Export uses six decimal places, with total exactly 1.000000 per weighted question.
+- Weighted options only: each question's option percentages live on a unit
+  simplex during fitting, like question weights. Export uses two decimal places,
+  with largest-remainder rounding preserving exactly 100.00 per question.
 - Thresholds: first fixed at zero; others in 0..100, nondecreasing, duplicates
   allowed; exported to four decimal places.
 
 For each of K-1 ordinal boundaries j, TRAIN label rank y defines side
 `s = +1 if y >= j else -1`. With score and threshold divided by 100, fit loss is
 the mean `logaddexp(0, -s * (score - threshold[j]) / 0.05)`, plus regularization.
-The temperature is fixed at five score points. This boundary loss is smooth;
-the exact SINGLE_OPTION maximum makes the composite objective piecewise smooth
-at option ties. SLSQP uses numerical derivatives, retaining the actual max; it
-does not replace it with a softmax approximation. Tests cover tied maxima and
-perturbations on both sides. Reports list tied maxima for baseline and candidates.
+The temperature is fixed at five score points. The boundary loss is smooth;
+SLSQP uses numerical derivatives. Reports retain tied maxima as diagnostics.
 There is no global optimum claim.
 
 Regularization is mean squared displacement from the original, first averaged
-within each of the three unit-scale groups (question weights, all option ratios,
+within each of the three unit-scale groups (question weights, all option percentages,
 free thresholds), then averaged across groups present. Thus parameter count and
 the 0..100 versus option raw weight scales do not dominate the penalty.
 Fixed penalties `0.01`, `0.1`, `1.0` explore weak/moderate/strong retention;
