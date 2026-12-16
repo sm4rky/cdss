@@ -95,7 +95,7 @@ export function TrainingRunActions({ run }: { run: TrainingRunDetail }) {
             <DialogDescription>
               {action === 'cancel'
                 ? 'The backend will stop accepting results from this run. A calculation already running in the worker may continue until it finishes.'
-                : 'Create a draft linked to this run and its base model. Review, edit and confirm it through model management. This does not publish the model or change the historical report.'}
+                : 'Create a draft model from this training result for review.'}
             </DialogDescription>
           </DialogHeader>
           <form
@@ -121,7 +121,7 @@ export function TrainingRunActions({ run }: { run: TrainingRunDetail }) {
                   setFailure('');
                 }}
               >
-                Keep reviewing
+                Cancel
               </Button>
               <Button
                 type="submit"

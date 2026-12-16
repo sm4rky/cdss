@@ -1,12 +1,14 @@
 import { AssessmentSummaryFields } from '@/components/assessments/assessment-summary-fields';
 import { QuestionnaireModels } from '@/components/calculators/questionnaire-models';
 import { AssessmentStatistics } from '@/components/assessments/assessment-statistics';
+import { useRef } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Copy, Pencil } from 'lucide-react';
 import { toast } from 'sonner';
 import { z } from 'zod';
 import {
   useCalculator,
+  useConfirmQuestionnaire,
   useCreateQuestionnaire,
   useQuestionnaire,
 } from '@/hooks/use-calculator-management';
@@ -37,7 +39,23 @@ export function QuestionnaireVersionPage() {
   const questionnaire = query.data;
   const calculator = calculatorQuery.data;
   const duplicate = useCreateQuestionnaire(valid ? id : '');
+  const confirm = useConfirmQuestionnaire(id, versionId);
+  const confirming = useRef(false);
   const navigate = useNavigate();
+  async function confirmQuestionnaire() {
+    if (questionnaire?.status !== 'DRAFT' || confirming.current) return;
+    confirming.current = true;
+    try {
+      await confirm.mutateAsync();
+      toast.success('Questionnaire confirmed.');
+    } catch (cause) {
+      toast.error('Questionnaire could not be confirmed.', {
+        description: getCalculatorApiError(cause).messages.join(' '),
+      });
+    } finally {
+      confirming.current = false;
+    }
+  }
   async function duplicateAsDraft() {
     if (questionnaire?.status !== 'READY' || duplicate.isPending) return;
     try {
@@ -148,23 +166,33 @@ export function QuestionnaireVersionPage() {
                 </h2>
                 <div className="flex flex-wrap gap-2">
                   {questionnaire.status === 'DRAFT' && (
-                    <Button
-                      variant="outline"
-                      className="h-auto min-h-10 gap-2 px-4 py-2"
-                      nativeButton={false}
-                      render={
-                        <Link
-                          to={`/calculators-management/${id}/versions/${versionId}/edit`}
+                    <>
+                      <Button
+                        variant="outline"
+                        className="h-auto min-h-10 gap-2 px-4 py-2"
+                        nativeButton={false}
+                        disabled={confirm.isPending}
+                        render={
+                          <Link
+                            to={`/calculators-management/${id}/versions/${versionId}/edit`}
+                          />
+                        }
+                      >
+                        <Pencil
+                          className="size-4"
+                          strokeWidth={1.5}
+                          aria-hidden
                         />
-                      }
-                    >
-                      <Pencil
-                        className="size-4"
-                        strokeWidth={1.5}
-                        aria-hidden
-                      />
-                      Edit
-                    </Button>
+                        Edit
+                      </Button>
+                      <Button
+                        className="h-auto min-h-10 px-4 py-2"
+                        disabled={confirm.isPending}
+                        onClick={() => void confirmQuestionnaire()}
+                      >
+                        {confirm.isPending ? 'Confirming...' : 'Confirm'}
+                      </Button>
+                    </>
                   )}
                   {questionnaire.status === 'READY' && (
                     <Button

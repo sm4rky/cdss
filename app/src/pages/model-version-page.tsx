@@ -1,8 +1,11 @@
+import { useRef } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Copy, Pencil } from 'lucide-react';
+import { toast } from 'sonner';
 import { z } from 'zod';
 import {
   useCalculator,
+  useConfirmModel,
   useModel,
   useQuestionnaire,
 } from '@/hooks/use-calculator-management';
@@ -33,6 +36,22 @@ export function ModelVersionPage() {
   const calculator = calculatorQuery.data;
   const questionnaire = questionnaireQuery.data;
   const model = query.data;
+  const confirm = useConfirmModel(id, versionId, modelId);
+  const confirming = useRef(false);
+  async function confirmModel() {
+    if (model?.status !== 'DRAFT' || confirming.current) return;
+    confirming.current = true;
+    try {
+      await confirm.mutateAsync();
+      toast.success('Model confirmed.');
+    } catch (cause) {
+      toast.error('Model could not be confirmed.', {
+        description: getCalculatorApiError(cause).messages.join(' '),
+      });
+    } finally {
+      confirming.current = false;
+    }
+  }
   const errors = [query.error, questionnaireQuery.error, calculatorQuery.error]
     .filter(Boolean)
     .map(getCalculatorApiError);
@@ -129,19 +148,29 @@ export function ModelVersionPage() {
               actions={
                 <>
                   {model.status === 'DRAFT' && (
-                    <Button
-                      variant="outline"
-                      className="h-auto min-h-10 gap-2 px-4 py-2"
-                      nativeButton={false}
-                      render={<Link to={`${modelPath}/edit`} />}
-                    >
-                      <Pencil
-                        className="size-4"
-                        strokeWidth={1.5}
-                        aria-hidden
-                      />
-                      Edit
-                    </Button>
+                    <>
+                      <Button
+                        variant="outline"
+                        className="h-auto min-h-10 gap-2 px-4 py-2"
+                        nativeButton={false}
+                        disabled={confirm.isPending}
+                        render={<Link to={`${modelPath}/edit`} />}
+                      >
+                        <Pencil
+                          className="size-4"
+                          strokeWidth={1.5}
+                          aria-hidden
+                        />
+                        Edit
+                      </Button>
+                      <Button
+                        className="h-auto min-h-10 gap-2 px-4 py-2"
+                        disabled={confirm.isPending}
+                        onClick={() => void confirmModel()}
+                      >
+                        {confirm.isPending ? 'Confirming...' : 'Confirm'}
+                      </Button>
+                    </>
                   )}
                   {model.status === 'READY' && model.source === 'MANUAL' && (
                     <Button

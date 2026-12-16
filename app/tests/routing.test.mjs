@@ -1027,6 +1027,35 @@ test('draft questionnaire Edit links to the existing builder', async () => {
   await waitFor(() => router.state.location.pathname.endsWith('/edit'));
 });
 
+test('questionnaire details confirm Draft only, keep failures retryable and use a text-only primary button', async () => {
+  role = 'CLINICIAN'; auth = authenticated();
+  let questionnaire = { ...editorFixture(), status: 'DRAFT' };
+  let fail = true;
+  managementTransport = async config => {
+    if (config.url.endsWith('/confirm')) {
+      if (fail) return response(config, 400, { message: 'Add a decision before confirming.' });
+      questionnaire = { ...questionnaire, status: 'READY' };
+      return response(config, 200, questionnaire);
+    }
+    return response(config, 200, config.url.includes('/versions/') ? questionnaire : detailFixture());
+  };
+  const path = `/calculators-management/${calculatorId}/versions/${versionId}`;
+  const confirm = () => [...container.querySelectorAll('button')].find(el => el.textContent.trim() === 'Confirm');
+  await mount(path);
+  await waitFor(() => !!confirm());
+  assert.equal(confirm().previousElementSibling.textContent.trim(), 'Edit');
+  assert.equal(confirm().querySelector('svg'), null);
+  assert.ok(confirm().className.includes('bg-primary'));
+  await act(async () => confirm().click());
+  await waitFor(() => document.body.textContent.includes('Add a decision before confirming.'));
+  assert.ok(confirm());
+  fail = false;
+  await act(async () => confirm().click());
+  await waitFor(() => !confirm());
+  assert.equal(router.state.location.pathname, path);
+  assert.ok(container.textContent.includes('Ready'));
+});
+
 test('Ready questionnaire details duplicate as a draft, handle failure and open the new editor', async () => {
   role = 'CLINICIAN'; auth = authenticated();
   const draftId = '96122e75-2bc8-4377-a782-df7600a11013';
@@ -1178,15 +1207,54 @@ test('Draft models show Edit and missing scoring without duplicate or publish; t
   await mount(path);
   await waitFor(() => !!container.querySelector('[role="tab"]'));
   assert.equal([...container.querySelectorAll('a')].find(el => el.textContent.trim() === 'Edit').getAttribute('href'), `${path}/edit`);
+  const confirmButton = [...container.querySelectorAll('button')].find(el => el.textContent.trim() === 'Confirm');
+  assert.ok(confirmButton);
+  assert.equal(confirmButton.querySelector('svg'), null);
+  assert.equal(confirmButton.previousElementSibling.textContent.trim(), 'Edit');
+  assert.ok(confirmButton.className.includes('bg-primary'));
   assert.equal([...container.querySelectorAll('button')].some(el => /Publish|Duplicate/.test(el.textContent)), false);
   assert.ok(container.textContent.includes('Scoring not configured'));
   assert.ok(container.querySelector('[aria-label="Decision thresholds"]').textContent.includes('Not configured'));
   model = { ...model, status: 'READY', source: 'TRAINING', trainingRunId: calculatorId };
   await act(async () => { await client.invalidateQueries(); });
   await waitFor(() => container.textContent.includes('View training run'));
+  assert.equal([...container.querySelectorAll('button')].some(el => el.textContent.trim() === 'Confirm'), false);
   await clickTab('Overview');
   assert.equal([...container.querySelectorAll('button')].some(el => el.textContent.includes('Duplicate as new draft')), false);
   assert.ok(container.querySelector(`a[href="/training/${calculatorId}"]`));
+});
+
+test('model details confirm a draft, prevent duplicate submissions and retain the page on failure', async () => {
+  role = 'CLINICIAN'; auth = authenticated();
+  let model = { ...modelFixture(), status: 'DRAFT' };
+  let fail = true;
+  let release;
+  managementTransport = async config => {
+    if (config.url.endsWith('/confirm')) {
+      if (fail) return response(config, 400, { message: 'Weights must total 100%.' });
+      await new Promise(resolve => { release = resolve; });
+      model = { ...model, status: 'READY' };
+      return response(config, 200, model);
+    }
+    return response(config, 200, config.url.includes('/models/') ? model : config.url.includes('/versions/') ? { ...editorFixture(), status: 'READY' } : detailFixture());
+  };
+  const path = `/calculators-management/${calculatorId}/versions/${versionId}/models/${modelId}`;
+  const button = () => [...container.querySelectorAll('button')].find(el => el.textContent.trim() === 'Confirm');
+  await mount(path);
+  await waitFor(() => !!button());
+  await act(async () => button().click());
+  await waitFor(() => document.body.textContent.includes('Weights must total 100%.'));
+  assert.equal(router.state.location.pathname, path);
+  assert.ok(button());
+  fail = false;
+  await act(async () => { button().click(); button()?.click(); });
+  await waitFor(() => !!release);
+  assert.ok([...container.querySelectorAll('button')].find(el => el.textContent === 'Confirming...').disabled);
+  assert.equal(managementRequests.filter(config => config.url.endsWith('/confirm')).length, 2);
+  await act(async () => release());
+  await waitFor(() => !button());
+  assert.equal(router.state.location.pathname, path);
+  assert.ok(container.textContent.includes('Ready'));
 });
 
 test('model duplicate remains a placeholder without requests or navigation', async () => {
