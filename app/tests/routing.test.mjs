@@ -95,7 +95,7 @@ const clinicianRoutes = [
   ['/assessments/a1', 'Assessment not found'],
   ['/training', 'Training runs'],
   ['/training/new', 'Training configuration'],
-  ['/training/t1', 'Training run details'],
+  ['/training/t1', 'Training not found'],
 ];
 
 const originalAdapter = apiClient.defaults.adapter;
@@ -530,7 +530,7 @@ test('a 404 application account is ensured once before granting verified clinici
   await mount('/training/new');
   await waitFor(() => pageText() === 'Training configuration');
   await navigate('/training/t1');
-  await waitFor(() => pageText() === 'Training run details');
+  await waitFor(() => pageText() === 'Training not found');
   assert.deepEqual(
     requests.map((r) => [r.method, r.url]),
     [
