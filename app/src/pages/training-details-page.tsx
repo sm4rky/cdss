@@ -2,6 +2,7 @@ import { Link, useParams } from 'react-router-dom';
 import { z } from 'zod';
 import { getApiStatus } from '@/api/api-client';
 import { useTrainingRun } from '@/hooks/use-training';
+import { useTrainingEvents } from '@/hooks/use-training-events';
 import { useModel, useQuestionnaire } from '@/hooks/use-calculator-management';
 import { PageBreadcrumbs } from '@/components/shared/page-breadcrumbs';
 import { TrainingRunOverview } from '@/components/training/training-run-overview';
@@ -18,6 +19,7 @@ export function TrainingDetailsPage() {
   const { id = '' } = useParams();
   const valid = z.uuid().safeParse(id).success;
   const query = useTrainingRun(valid ? id : '');
+  useTrainingEvents(valid && !query.isError);
   const status = getApiStatus(query.error);
   const missing = !valid || status === 404;
   const forbidden = status === 401 || status === 403;

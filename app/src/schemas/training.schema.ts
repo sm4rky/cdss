@@ -16,6 +16,11 @@ export const trainingStatusSchema = z.enum([
   "FAILED",
   "CANCELLED",
 ]);
+export const trainingStatusChangedSchema = z.object({
+  trainingRunId: z.uuid(),
+  status: trainingStatusSchema,
+});
+export type TrainingStatusChanged = z.infer<typeof trainingStatusChangedSchema>;
 export const trainingSplitSchema = z.enum(["TRAIN", "VALIDATION", "TEST"]);
 const count = z.number().int().nonnegative();
 const timestamp = z.iso.datetime({ offset: true });

@@ -28,6 +28,7 @@ export const trainingKeys = {
     ] as const,
   detail: (subject: string, id: string) =>
     ["training-runs", subject, "detail", id] as const,
+  details: (subject: string) => ["training-runs", subject, "detail"] as const,
   preview: (subject: string, body: CreateTrainingRunRequest | null) =>
     [
       "training-runs",

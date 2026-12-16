@@ -6,9 +6,11 @@ import {
 } from "@/lib/training-list-query";
 import { TrainingRunsTable } from "@/components/training/training-runs-table";
 import { Button } from "@/components/ui/button";
+import { useTrainingEvents } from "@/hooks/use-training-events";
 export function TrainingRunsPage() {
   const [params, setParams] = useSearchParams();
   const parsed = parseTrainingListQuery(params);
+  useTrainingEvents(parsed.success);
   return (
     <div className="mx-auto w-full max-w-[1440px] space-y-8 px-4 py-6 sm:px-8 sm:py-8">
       <header className="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
