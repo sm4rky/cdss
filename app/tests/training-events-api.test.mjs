@@ -69,7 +69,7 @@ test('uses shared base URL, Bearer headers, abort signal and the real wire forma
   let stream, request;
   const events = [];
   let ready = 0;
-  apiClient.defaults.baseURL = '/custom/api/v1';
+  apiClient.defaults.baseURL = 'https://api.cdssplatform.com/api/v1';
   globalThis.fetch = async (url, init) => {
     request = { url, init };
     stream = response(init.signal);
@@ -87,7 +87,7 @@ test('uses shared base URL, Bearer headers, abort signal and the real wire forma
   await wait(() => events.length === 1);
   assert.equal(ready, 1);
   assert.deepEqual(events, [{ trainingRunId: f.id, status: 'SUCCEEDED' }]);
-  assert.equal(request.url, '/custom/api/v1/training-runs/events');
+  assert.equal(request.url, 'https://api.cdssplatform.com/api/v1/training-runs/events');
   assert.ok(!request.url.includes('token'));
   assert.equal(request.init.headers.Authorization, 'Bearer token');
   assert.equal(request.init.credentials, 'omit');

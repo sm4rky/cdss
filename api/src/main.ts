@@ -6,6 +6,7 @@ import {
 } from '@nestjs/platform-fastify';
 import { AppModule } from '@/app.module';
 import { ConfigService } from '@nestjs/config';
+import { corsConfig } from '@/cors.config';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestFastifyApplication>(
@@ -14,6 +15,7 @@ async function bootstrap() {
   );
 
   app.enableShutdownHooks();
+  app.enableCors(corsConfig(app.get(ConfigService)));
 
   app.setGlobalPrefix('api/v1');
 
