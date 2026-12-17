@@ -6,7 +6,9 @@ import {
   IsArray,
   IsInt,
   IsNumber,
+  IsOptional,
   IsUUID,
+  Matches,
   Max,
   Min,
   ValidateNested,
@@ -31,6 +33,14 @@ export class SplitPercentagesDto {
 
 // Dataset preparation config, not solver config. Python step 1 has fixed solver settings.
 export class TrainingConfigDto {
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayUnique()
+  @IsUUID(undefined, { each: true })
+  sourceModelVersionIds?: string[];
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) from?: string;
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) to?: string;
   @IsNumber({ allowNaN: false, allowInfinity: false })
   @Min(0.5)
   @Max(1)

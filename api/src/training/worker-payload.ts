@@ -1,4 +1,7 @@
-import { BadRequestException } from '@nestjs/common';
+import {
+  BadRequestException,
+  InternalServerErrorException,
+} from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
 import { ScoringDto } from '@/calculators/management.dto';
@@ -18,8 +21,15 @@ export type WorkerPayload = {
     formula: ScoringDto;
   };
   ordinal: OrdinalOrderDto;
+  datasetSelection?: {
+    sourceModelVersionIds: string[];
+    from?: string;
+    until?: string;
+  };
   samples: {
     assessmentId: string;
+    sourceModelVersionId?: string;
+    assessmentCreatedAt?: string;
     answers: AnswerDto[];
     labelDecisionOptionId: string;
     split: TrainingSplit;
@@ -34,10 +44,25 @@ export function basePayload(
   const q = model.calculatorVersion;
   try {
     scoreAssessment(model, new Map());
-  } catch {
-    throw new BadRequestException(
-      'Base model scoring configuration is invalid.',
-    );
+  } catch (error) {
+    const response =
+      error instanceof InternalServerErrorException
+        ? error.getResponse()
+        : undefined;
+    const reason =
+      response &&
+      typeof response === 'object' &&
+      'code' in response &&
+      response.code === 'MODEL_CONFIGURATION_ERROR' &&
+      'message' in response
+        ? response.message
+        : 'Scoring validation failed.';
+    throw new BadRequestException({
+      code: 'INVALID_BASE_MODEL_SCORING',
+      message: 'Base model scoring configuration is invalid.',
+      modelVersionId: model.id,
+      reason,
+    });
   }
   const formula: ScoringDto = {
     questionRules: q.questions.map((question) => {

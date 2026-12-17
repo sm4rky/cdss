@@ -64,7 +64,10 @@ function setup() {
   }));
   const tx = {
     user: { findUnique: jest.fn().mockResolvedValue({ role: 'CLINICIAN' }) },
-    modelVersion: { findFirst: jest.fn().mockResolvedValue(model) },
+    modelVersion: {
+      findFirst: jest.fn().mockResolvedValue(model),
+      findMany: jest.fn().mockResolvedValue([{ id: model.id }]),
+    },
     assessment: { findMany: jest.fn().mockResolvedValue(rows) },
     trainingRun: {
       create: jest
@@ -106,6 +109,7 @@ function setup() {
     },
   };
   return {
+    model,
     service,
     tx,
     rows,
@@ -118,6 +122,99 @@ function setup() {
 }
 
 describe('Shared dataset preparation and preview', () => {
+  it('uses selected sources and inclusive UTC dates for preview and frozen samples', async () => {
+    const { service, tx, input, actor, rows } = setup();
+    const other = randomUUID();
+    const sourceIds = [input.baseModelVersionId, other];
+    input.config.sourceModelVersionIds = sourceIds;
+    input.config.from = '2026-12-01';
+    input.config.to = '2026-12-17';
+    tx.modelVersion.findMany.mockResolvedValue(sourceIds.map((id) => ({ id })));
+    const selected = rows.slice(0, 5).map((r, i) => ({
+      ...r,
+      modelVersionId: sourceIds[i % 2],
+      createdAt: new Date(
+        i ? '2026-12-17T23:59:59.999Z' : '2026-12-01T00:00:00.000Z',
+      ),
+    }));
+    tx.assessment.findMany.mockResolvedValue(selected);
+    const preview = await service.preview(input, actor);
+    await service.createRun(input, actor);
+    expect(tx.modelVersion.findMany).toHaveBeenCalledWith({
+      where: {
+        id: { in: sourceIds },
+        calculatorVersionId: input.calculatorVersionId,
+        status: 'READY',
+      },
+      select: { id: true },
+    });
+    for (const call of [1, 2]) {
+      expect(tx.assessment.findMany).toHaveBeenNthCalledWith(
+        call,
+        expect.objectContaining({
+          where: expect.objectContaining({
+            modelVersionId: { in: sourceIds },
+            modelVersion: { calculatorVersionId: input.calculatorVersionId },
+            createdAt: {
+              gte: new Date('2026-12-01T00:00:00.000Z'),
+              lt: new Date('2026-12-18T00:00:00.000Z'),
+            },
+          }),
+        }),
+      );
+    }
+    const frozen = tx.trainingRun.create.mock.calls[0][0].data.datasetSnapshot;
+    expect(frozen.datasetSelection).toEqual({
+      sourceModelVersionIds: sourceIds,
+      from: '2026-12-01T00:00:00.000Z',
+      until: '2026-12-18T00:00:00.000Z',
+    });
+    expect(frozen.samples.map((s) => s.assessmentId)).toEqual(
+      selected.map((s) => s.id),
+    );
+    expect(frozen.samples[1]).toMatchObject({
+      sourceModelVersionId: other,
+      assessmentCreatedAt: '2026-12-17T23:59:59.999Z',
+    });
+    expect(preview.eligibleSampleCount).toBe(frozen.samples.length);
+  });
+  it('rejects missing, non-READY or out-of-scope source models and invalid date ranges', async () => {
+    const { service, tx, input, actor } = setup();
+    input.config.sourceModelVersionIds = [randomUUID()];
+    tx.modelVersion.findMany.mockResolvedValue([]);
+    for (const method of ['preview', 'createRun'] as const) {
+      await expect(service[method](input, actor)).rejects.toThrow(
+        'Source models must be READY',
+      );
+    }
+    delete input.config.sourceModelVersionIds;
+    for (const dates of [
+      { from: '2026-02-30' },
+      { from: '2026-12-18', to: '2026-12-17' },
+    ]) {
+      Object.assign(input.config, dates);
+      await expect(service.preview(input, actor)).rejects.toThrow();
+    }
+    expect(tx.assessment.findMany).not.toHaveBeenCalled();
+    expect(tx.trainingRun.create).not.toHaveBeenCalled();
+  });
+  it('distinguishes an invalid base formula from insufficient assessments', async () => {
+    const { service, tx, input, actor, model } = setup();
+    const weighted = model.questionScoringRules.find(
+      (r) => r.optionScoringRules.length,
+    )!;
+    for (const option of weighted.optionScoringRules)
+      option.weight = new Prisma.Decimal('0.10');
+    tx.assessment.findMany.mockResolvedValue([]);
+    await expect(service.preview(input, actor)).rejects.toMatchObject({
+      response: {
+        code: 'INVALID_BASE_MODEL_SCORING',
+        modelVersionId: input.baseModelVersionId,
+        reason: `Option weights must sum to 100: ${weighted.questionId}`,
+      },
+    });
+    expect(tx.assessment.findMany).not.toHaveBeenCalled();
+  });
   it('publishes QUEUED only after snapshot transaction commits, never on rollback', async () => {
     const { service, tx, input, actor, changed, prisma, dispatcher } = setup();
     prisma.$transaction.mockImplementationOnce(async (fn) => {
@@ -155,7 +252,9 @@ describe('Shared dataset preparation and preview', () => {
       expect(tx.assessment.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: {
+            modelVersionId: undefined,
             modelVersion: { calculatorVersionId: input.calculatorVersionId },
+            createdAt: { gte: undefined, lt: undefined },
             feedback: {
               some: {
                 reviewer: { role: 'CLINICIAN' },

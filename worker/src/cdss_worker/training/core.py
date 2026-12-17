@@ -2,6 +2,7 @@
 
 import copy
 import re
+from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal, localcontext
 from uuid import UUID
 
@@ -160,6 +161,16 @@ def score(model, formula, answers):
     return _score(model, formula, validate_answers(model, answers))
 
 
+def timestamp(value):
+    require(isinstance(value, str), "Expected assessment timestamp")
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError as error:
+        raise TrainingInputError("Invalid assessment timestamp") from error
+    require(parsed.utcoffset() is not None, "Timestamp must include timezone")
+    return parsed
+
+
 def validate_input(payload):
     model = payload["baseModel"]
     require(
@@ -184,8 +195,26 @@ def validate_input(payload):
         "Explicit ordinal order must match model decision positions",
     )
     samples = indexed(payload["samples"], "assessmentId")
+    selection = payload.get("datasetSelection")
+    if selection is not None:
+        require(isinstance(selection, dict), "Invalid dataset selection")
+        source_ids = selection.get("sourceModelVersionIds")
+        require(isinstance(source_ids, list) and bool(source_ids), "Missing source models")
+        sources = {uid(identity) for identity in source_ids}
+        require(len(sources) == len(source_ids), "Duplicate source models")
+        start = timestamp(selection["from"]) if "from" in selection else None
+        until = timestamp(selection["until"]) if "until" in selection else None
+        require(start is None or until is None or start < until, "Invalid dataset date range")
     splits = {s: [] for s in SPLITS}
     for sample in samples.values():
+        if selection is not None:
+            require(
+                uid(sample.get("sourceModelVersionId")) in sources,
+                "Assessment outside source models",
+            )
+            created = timestamp(sample.get("assessmentCreatedAt"))
+            require(start is None or created >= start, "Assessment before selected date range")
+            require(until is None or created < until, "Assessment after selected date range")
         require(sample["split"] in splits, "Unknown split; expected TRAIN, VALIDATION or TEST")
         require(uid(sample["labelDecisionOptionId"]) in order, "Unknown label decision ID")
         splits[sample["split"]].append(

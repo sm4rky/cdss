@@ -3,6 +3,9 @@ export const trainingDatasetDefaults = {
   calculatorId: "",
   calculatorVersionId: "",
   baseModelVersionId: "",
+  sourceModelVersionIds: [] as string[],
+  from: "",
+  to: "",
   consensusPercent: 75,
   TRAIN: 70,
   VALIDATION: 15,
@@ -18,6 +21,9 @@ export function parseTrainingDataset(
     calculatorVersionId: values.calculatorVersionId,
     baseModelVersionId: values.baseModelVersionId,
     config: {
+      sourceModelVersionIds: values.sourceModelVersionIds,
+      from: values.from || undefined,
+      to: values.to || undefined,
       consensusThreshold: values.consensusPercent / 100,
       seed: values.seed,
       splitPercentages: {
@@ -39,6 +45,9 @@ export const trainingDatasetErrorFields: Record<
 > = {
   calculatorVersionId: "calculatorVersionId",
   baseModelVersionId: "baseModelVersionId",
+  "config.sourceModelVersionIds": "sourceModelVersionIds",
+  "config.from": "from",
+  "config.to": "to",
   "config.consensusThreshold": "consensusPercent",
   "config.seed": "seed",
   "config.splitPercentages.TRAIN": "TRAIN",

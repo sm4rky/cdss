@@ -151,6 +151,17 @@ async function mount() {
             version: v.version,
             status: "READY",
           },
+          ...(v.id === f.v
+            ? [
+                {
+                  ...f.accepted,
+                  id: f.id,
+                  calculatorVersionId: v.id,
+                  version: 3,
+                  status: "READY",
+                },
+              ]
+            : []),
           { ...f.accepted, status: "DRAFT", version: 9 },
         ],
         assessmentSummary: { totalSubmitted: 0, totalWithFeedback: 0 },
@@ -238,14 +249,19 @@ async function click(el) {
   await act(async () => el.click());
 }
 async function select(id, label) {
-  await click(document.getElementById(id));
+  const trigger = document.getElementById(id);
+  await click(trigger);
+  const options = () => {
+    const popup = document.getElementById(trigger.getAttribute("aria-controls"));
+    return [...(popup?.querySelectorAll('[role="option"]') ?? [])];
+  };
   await wait(() =>
-    [...document.querySelectorAll('[role="option"]')].some(
+    options().some(
       (el) => el.textContent === label,
     ),
   );
   await click(
-    [...document.querySelectorAll('[role="option"]')]
+    options()
       .filter((el) => el.textContent === label)
       .at(-1),
   );
@@ -279,6 +295,7 @@ test("request conversion uses the shared validator and percent conversion once",
     ...trainingDatasetDefaults,
     calculatorVersionId: f.v,
     baseModelVersionId: f.m,
+    sourceModelVersionIds: [f.m],
   };
   assert.equal(
     parseTrainingDataset(
@@ -296,7 +313,7 @@ test("request conversion uses the shared validator and percent conversion once",
       false,
     );
 });
-test("dialog automatically checks samples with 70/15/15 defaults and no extra sections", async () => {
+test("dialog automatically checks samples with 70/15/15 defaults", async () => {
   await mount();
   assert.equal(button("Start training").disabled, true);
   assert.equal(previews.length, 0);
@@ -307,6 +324,7 @@ test("dialog automatically checks samples with 70/15/15 defaults and no extra se
   await ready();
   assert.deepEqual(previews.at(-1).body.config, {
     ...f.body.config,
+    sourceModelVersionIds: [f.m],
     splitPercentages: { TRAIN: 70, VALIDATION: 15, TEST: 15 },
   });
   assert.deepEqual(previews.at(-1).body.config.ordinal, {
@@ -339,6 +357,41 @@ test("dialog automatically checks samples with 70/15/15 defaults and no extra se
     TEST: 25,
   });
 });
+test("multiple source models and dates reach preview and create, and invalid dates fence submission", async () => {
+  await mount();
+  await ready();
+  await select("new-training-source-models", "v3");
+  const trigger = document.getElementById("new-training-source-models");
+  if (trigger.getAttribute("aria-expanded") === "true") await click(trigger);
+  await input("training-from", "2026-12-01");
+  await input("training-to", "2026-12-17");
+  await wait(
+    () =>
+      previews.at(-1).body.config.to === "2026-12-17" &&
+      !button("Start training").disabled,
+  );
+  const config = previews.at(-1).body.config;
+  assert.deepEqual(config.sourceModelVersionIds, [f.m, f.id]);
+  assert.equal(config.from, "2026-12-01");
+  assert.equal(previews.at(-1).body.baseModelVersionId, f.m);
+  await select("new-training-model", "v3");
+  await wait(
+    () =>
+      previews.at(-1).body.baseModelVersionId === f.id &&
+      !button("Start training").disabled,
+  );
+  assert.deepEqual(previews.at(-1).body.config, config);
+  await input("training-from", "2026-12-18");
+  assert.equal(button("Start training").disabled, true);
+  assert.ok(dialog().textContent.includes("From must be on or before To"));
+  await input("training-from", "2026-12-01");
+  await wait(() => !button("Start training").disabled);
+  await click(button("Start training"));
+  await wait(() => !dialog());
+  assert.deepEqual(creates.at(-1).config, config);
+  assert.equal(creates.at(-1).baseModelVersionId, f.id);
+});
+
 test("debounce fences old results and A to B to A changes until the current payload settles", async () => {
   await mount();
   await ready();

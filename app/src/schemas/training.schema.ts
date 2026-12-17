@@ -25,30 +25,45 @@ export const trainingSplitSchema = z.enum(["TRAIN", "VALIDATION", "TEST"]);
 const count = z.number().int().nonnegative();
 const timestamp = z.iso.datetime({ offset: true });
 const percentage = z.number().int().min(1).max(98);
-export const trainingConfigSchema = z.strictObject({
-  consensusThreshold: z.number().min(0.5).max(1),
-  seed: z.number().int().min(0).max(4294967295),
-  splitPercentages: z
-    .strictObject({
-      TRAIN: percentage,
-      VALIDATION: percentage,
-      TEST: percentage,
-    })
-    .refine(
-      (s) => s.TRAIN + s.VALIDATION + s.TEST === 100,
-      "Split percentages must sum to 100",
-    ),
-  ordinal: z.strictObject({
-    businessOrderConfirmed: z.literal(true),
-    decisionOptionIds: z
+export const trainingConfigSchema = z
+  .strictObject({
+    sourceModelVersionIds: z
       .array(z.uuid())
-      .min(2)
+      .min(1)
       .refine(
         (ids) => new Set(ids).size === ids.length,
-        "Decision IDs must be unique",
+        "Source models must be unique",
+      )
+      .optional(),
+    from: z.iso.date().optional(),
+    to: z.iso.date().optional(),
+    consensusThreshold: z.number().min(0.5).max(1),
+    seed: z.number().int().min(0).max(4294967295),
+    splitPercentages: z
+      .strictObject({
+        TRAIN: percentage,
+        VALIDATION: percentage,
+        TEST: percentage,
+      })
+      .refine(
+        (s) => s.TRAIN + s.VALIDATION + s.TEST === 100,
+        "Split percentages must sum to 100",
       ),
-  }),
-});
+    ordinal: z.strictObject({
+      businessOrderConfirmed: z.literal(true),
+      decisionOptionIds: z
+        .array(z.uuid())
+        .min(2)
+        .refine(
+          (ids) => new Set(ids).size === ids.length,
+          "Decision IDs must be unique",
+        ),
+    }),
+  })
+  .refine((c) => !c.from || !c.to || c.from <= c.to, {
+    message: "From must be on or before To",
+    path: ["to"],
+  });
 // Preview and create have the same wire request. The server resolves the actor.
 export const createTrainingRunSchema = z.strictObject({
   calculatorVersionId: z.uuid(),

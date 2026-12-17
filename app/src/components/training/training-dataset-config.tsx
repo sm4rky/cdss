@@ -13,6 +13,33 @@ export function TrainingDatasetConfig({
 }) {
   return (
     <div className="space-y-4">
+      <div className="grid grid-cols-2 gap-3">
+        {(["from", "to"] as const).map((field) => (
+          <div key={field} className="space-y-2">
+            <Label htmlFor={`training-${field}`}>
+              {field === "from" ? "From (UTC)" : "To (UTC)"}
+            </Label>
+            <Input
+              id={`training-${field}`}
+              type="date"
+              {...form.register(field, { onChange })}
+              aria-invalid={!!errors[field]}
+              aria-describedby={
+                errors[field] ? `training-${field}-error` : undefined
+              }
+            />
+            {errors[field] && (
+              <p
+                id={`training-${field}-error`}
+                role="alert"
+                className="text-xs text-destructive"
+              >
+                {errors[field]}
+              </p>
+            )}
+          </div>
+        ))}
+      </div>
       <div className="space-y-2">
         <Label htmlFor="training-consensusPercent">
           Required clinician agreement (%)

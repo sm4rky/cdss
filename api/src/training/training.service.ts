@@ -137,6 +137,22 @@ export class TrainingService {
         'Base model and questionnaire must be READY.',
       );
     const payload = basePayload(model, request.config.ordinal);
+    const { from, until } = dateRange(request.config);
+    const sourceIds = request.config.sourceModelVersionIds;
+    if (sourceIds) {
+      const sources = await tx.modelVersion.findMany({
+        where: {
+          id: { in: sourceIds },
+          calculatorVersionId: request.calculatorVersionId,
+          status: 'READY',
+        },
+        select: { id: true },
+      });
+      if (sources.length !== sourceIds.length)
+        throw new BadRequestException(
+          'Source models must be READY and belong to the selected questionnaire version.',
+        );
+    }
     const decisionIds = payload.ordinal.decisionOptionIds;
     const validFeedback = {
       reviewer: { role: 'CLINICIAN' as const },
@@ -146,7 +162,9 @@ export class TrainingService {
     // the nested feedback relation, so query count does not grow per assessment.
     const assessments = await tx.assessment.findMany({
       where: {
+        modelVersionId: sourceIds ? { in: sourceIds } : undefined,
         modelVersion: { calculatorVersionId: request.calculatorVersionId },
+        createdAt: { gte: from, lt: until },
         feedback: { some: validFeedback },
       },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
@@ -196,6 +214,8 @@ export class TrainingService {
     const splits = splitPlan.assigned;
     payload.samples = eligible.map((a) => ({
       assessmentId: a.id,
+      sourceModelVersionId: a.modelVersionId,
+      assessmentCreatedAt: a.createdAt.toISOString(),
       answers: a.answers.map(({ questionId, value }) => ({
         questionId,
         value,
@@ -203,6 +223,13 @@ export class TrainingService {
       labelDecisionOptionId: a.label.decisionOptionId,
       split: splits.get(a.id)!,
     }));
+    payload.datasetSelection = {
+      sourceModelVersionIds: sourceIds ?? [
+        ...new Set(eligible.map((a) => a.modelVersionId)),
+      ],
+      from: from?.toISOString(),
+      until: until?.toISOString(),
+    };
 
     const preview = {
       consideredAssessmentCount: assessments.length,

@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 
 from cdss_worker.training import TrainingInputError, score, train
-from cdss_worker.training.core import Parameters, validate_formula
+from cdss_worker.training.core import Parameters, validate_formula, validate_input
 
 FIXTURE = Path(__file__).parent / "fixtures" / "ordinal.json"
 
@@ -17,6 +17,32 @@ FIXTURE = Path(__file__).parent / "fixtures" / "ordinal.json"
 @pytest.fixture
 def payload():
     return json.loads(FIXTURE.read_text())
+
+
+@pytest.mark.parametrize("violation", [None, "model", "before", "until"])
+def test_frozen_dataset_selection(payload, violation):
+    source = payload["baseModel"]["modelVersionId"]
+    payload["datasetSelection"] = {
+        "sourceModelVersionIds": [source],
+        "from": "2026-12-01T00:00:00.000Z",
+        "until": "2026-12-18T00:00:00.000Z",
+    }
+    for sample in payload["samples"]:
+        sample["sourceModelVersionId"] = source
+        sample["assessmentCreatedAt"] = "2026-12-17T23:59:59.999Z"
+    sample = payload["samples"][0]
+    if violation == "model":
+        sample["sourceModelVersionId"] = payload["questionnaireVersionId"]
+    elif violation == "before":
+        sample["assessmentCreatedAt"] = "2026-11-30T23:59:59.999Z"
+    elif violation == "until":
+        sample["assessmentCreatedAt"] = "2026-12-18T00:00:00.000Z"
+    if violation:
+        with pytest.raises(TrainingInputError, match="Assessment"):
+            validate_input(payload)
+    else:
+        model, order, splits = validate_input(payload)
+        assert sum(len(rows) for rows in splits.values()) == len(payload["samples"])
 
 
 def test_real_nest_scoring_parity(payload):

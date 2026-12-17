@@ -122,7 +122,9 @@ export function NewTrainingForm({
     !questionnaire.isFetching &&
     questionnaire.data.status === "READY" &&
     versions.some((v) => v.id === values.calculatorVersionId) &&
-    models.some((m) => m.id === values.baseModelVersionId);
+    models.some((m) => m.id === values.baseModelVersionId) &&
+    values.sourceModelVersionIds.length > 0 &&
+    values.sourceModelVersionIds.every((id) => models.some((m) => m.id === id));
   const currentKey =
     parsed.success && selectionValid ? JSON.stringify(parsed.data) : null;
   const [revision, setRevision] = useState(0);
@@ -178,6 +180,9 @@ export function NewTrainingForm({
     if (field === "calculatorId") form.setValue("calculatorVersionId", "");
     if (field !== "baseModelVersionId") {
       form.setValue("baseModelVersionId", "");
+      form.setValue("sourceModelVersionIds", []);
+    } else if (value && !form.getValues("sourceModelVersionIds").length) {
+      form.setValue("sourceModelVersionIds", [value]);
     }
     setFailure("");
   }
@@ -270,6 +275,71 @@ export function NewTrainingForm({
               }
               onChange={(value) => choose("baseModelVersionId", value)}
             />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="new-training-source-models">
+              Assessment source models
+            </Label>
+            <Select
+              multiple
+              items={models.map((m) => ({
+                value: m.id,
+                label: `v${m.version}`,
+              }))}
+              value={values.sourceModelVersionIds}
+              disabled={
+                pending ||
+                !values.calculatorVersionId ||
+                questionnaire.isPending
+              }
+              onValueChange={(ids) => {
+                markChanged();
+                form.setValue("sourceModelVersionIds", ids, {
+                  shouldTouch: true,
+                });
+              }}
+            >
+              <SelectTrigger
+                id="new-training-source-models"
+                className="w-full"
+                aria-invalid={!!errors.sourceModelVersionIds}
+                aria-describedby={
+                  errors.sourceModelVersionIds
+                    ? "training-source-models-error"
+                    : undefined
+                }
+              >
+                <SelectValue>
+                  {() =>
+                    values.sourceModelVersionIds.length
+                      ? models
+                          .filter((m) =>
+                            values.sourceModelVersionIds.includes(m.id),
+                          )
+                          .map((m) => `v${m.version}`)
+                          .join(", ")
+                      : "Choose source models"
+                  }
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {models.map((m) => (
+                  <SelectItem
+                    key={m.id}
+                    value={m.id}
+                  >{`v${m.version}`}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {errors.sourceModelVersionIds && (
+              <p
+                id="training-source-models-error"
+                role="alert"
+                className="text-xs text-destructive"
+              >
+                Choose at least one Ready source model.
+              </p>
+            )}
           </div>
           {calculators.hasNextPage && (
             <Button

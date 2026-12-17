@@ -1,6 +1,8 @@
 ﻿import axios from 'axios';
 import { z } from 'zod';
 const responseSchema = z.object({
+  code: z.string().optional(),
+  reason: z.string().optional(),
   field: z.string().optional(),
   message: z.union([z.string(), z.array(z.string())]),
 });
@@ -22,9 +24,15 @@ export function getCalculatorApiError(error: unknown): CalculatorApiError {
       return {
         status: error.response?.status,
         field: parsed.data.field,
-        messages: Array.isArray(parsed.data.message)
-          ? parsed.data.message
-          : [parsed.data.message],
+        messages: [
+          ...(Array.isArray(parsed.data.message)
+            ? parsed.data.message
+            : [parsed.data.message]),
+          ...(parsed.data.code === 'INVALID_BASE_MODEL_SCORING' &&
+          parsed.data.reason
+            ? [parsed.data.reason]
+            : []),
+        ],
       };
     return {
       status: error.response?.status,
