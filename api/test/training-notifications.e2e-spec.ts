@@ -182,8 +182,7 @@ describe('Training terminal notifications (disposable PostgreSQL)', () => {
       expect(rows[0]).toMatchObject({
         userId: actor,
         type: `TRAINING_${status}`,
-        title:
-          status === 'SUCCEEDED' ? 'Training completed' : 'Training failed',
+        title: `Training ${r.id.slice(0, 8)} ${status === 'SUCCEEDED' ? 'completed' : 'failed'}`,
         data: { url: `/training/${r.id}` },
       });
       expect(rows[0].body).not.toContain('TRAINING_ERROR');
@@ -378,7 +377,7 @@ describe('Training terminal notifications (disposable PostgreSQL)', () => {
     await new PushDispatcher(prisma, transport).dispatchDue();
     expect(sender).toHaveBeenCalledTimes(2);
     expect(sender.mock.calls[0][1]).toMatchObject({
-      title: 'Training completed',
+      title: `Training ${r.id.slice(0, 8)} completed`,
       body: 'Your training results are ready.',
       url: `/training/${r.id}`,
     });

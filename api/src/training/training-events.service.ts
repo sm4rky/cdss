@@ -21,7 +21,7 @@ export function trainingNotification(run: {
   return {
     userId: run.requestedById,
     type: `TRAINING_${run.status}`,
-    title: succeeded ? 'Training completed' : 'Training failed',
+    title: `Training ${run.id.slice(0, 8)} ${succeeded ? 'completed' : 'failed'}`,
     body: succeeded
       ? 'Your training results are ready.'
       : 'Your training run failed. Open the run for details.',
