@@ -1,4 +1,5 @@
-import { Bell, LogOut, UserRound } from 'lucide-react';
+import { LogOut, UserRound } from 'lucide-react';
+import { NotificationsPopover } from '@/components/notifications/notifications-popover';
 import { Link, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import {
@@ -43,16 +44,7 @@ export function ClinicianHeader({ user }: { user: AppUser }) {
       </div>
       <div className="flex items-center gap-1 sm:gap-2">
         <ThemeSwitcher />
-        <Button
-          variant="ghost"
-          size="icon"
-          className="size-11"
-          disabled
-          aria-label="Notifications (coming soon)"
-          title="Notifications coming soon"
-        >
-          <Bell aria-hidden="true" />
-        </Button>
+        <NotificationsPopover />
         <div>
           <DropdownMenu>
             <DropdownMenuTrigger

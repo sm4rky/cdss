@@ -699,7 +699,7 @@ test('mobile uses bottom links and account menu without a sidebar or drawer', as
   assert.ok(menu.textContent.includes('User'));
   assert.ok(menu.textContent.includes('CLINICIAN'));
   assert.ok(menu.textContent.includes('Sign out'));
-  assert.equal(container.querySelector('[aria-label="Notifications (coming soon)"]').disabled, true);
+  assert.equal(container.querySelector('[aria-label="Notifications"]').disabled, false);
   await act(async () => { window.innerWidth = 1024; updateMedia(); });
   assert.ok(container.querySelector('[aria-label="Main navigation"]'));
   assert.equal(requests.length, 1);
@@ -1249,10 +1249,11 @@ test('model details confirm a draft, prevent duplicate submissions and retain th
   fail = false;
   await act(async () => { button().click(); button()?.click(); });
   await waitFor(() => !!release);
+  await waitFor(() => [...container.querySelectorAll('button')].some(el => el.textContent === 'Confirming...'));
   assert.ok([...container.querySelectorAll('button')].find(el => el.textContent === 'Confirming...').disabled);
   assert.equal(managementRequests.filter(config => config.url.endsWith('/confirm')).length, 2);
   await act(async () => release());
-  await waitFor(() => !button());
+  await waitFor(() => !button() && container.textContent.includes('Ready'));
   assert.equal(router.state.location.pathname, path);
   assert.ok(container.textContent.includes('Ready'));
 });

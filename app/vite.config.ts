@@ -41,6 +41,7 @@ export default defineConfig({
       },
 
       workbox: {
+        importScripts: ['/push-events.js'],
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
         navigateFallbackDenylist: [/^\/api(?:\/|$)/],
         runtimeCaching: [],

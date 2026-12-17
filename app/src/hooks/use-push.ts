@@ -9,6 +9,7 @@ import type {
 
 export const pushKeys = {
   config: (subject: string) => ['push', subject, 'config'] as const,
+  device: (subject: string) => ['push', subject, 'device'] as const,
 };
 function usePushAccess() {
   const auth = useAuth();

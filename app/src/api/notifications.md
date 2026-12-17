@@ -1,7 +1,7 @@
 # Push and notifications data layer
 
-This prepares the HTTP layer only. It does not change pages, components, routes,
-service workers, permissions, logout, polling or notification display.
+The clinician header opens a compact notifications popover. The existing HTTP
+hooks remain separate from browser push registration and display.
 
 ## API functions
 
@@ -54,13 +54,15 @@ Inbox hooks and `notificationKeys` are exported from `@/hooks/use-notifications`
 | `useRegisterPushSubscription()` | Register an already-created browser subscription |
 | `useUnregisterPushSubscription()` | Remove the current user's backend subscription |
 | `useNotifications(query?, { enabled? }?)` | Read one inbox page |
+| `useNotificationFeed(enabled)` | Read successive pages of 10 on scroll |
 | `useMarkNotificationRead()` | Mark a notification read by ID |
 
 Reads and mutations require an authenticated, successfully resolved application
 user. Both PUBLIC and CLINICIAN accounts are supported. Query keys use Cognito
 subject and normalized pagination; tokens and subscription secrets are not keys.
 Read hooks forward cancellation signals. Mutations do not retry automatically.
-Mark-read invalidates the initiating account's inbox pages, including when the
+Mark-read optimistically updates the matching item in paginated and infinite
+caches, rolls back that item on failure, and invalidates the initiating account's inbox pages, including when the
 account changes while the request is pending. Subscription mutations do not
 invalidate inbox or config, since neither resource changes as a result.
 
@@ -80,16 +82,34 @@ const markRead = useMarkNotificationRead();
 const config = usePushConfig();
 const register = useRegisterPushSubscription();
 
-// In a future user action handler:
+// In a user action handler:
 await markRead.mutateAsync(notificationId);
 
-// After the future browser permission/PushManager flow creates a subscription:
+// After the browser permission/PushManager flow creates a subscription:
 if (config.data?.enabled) {
   const request = registerPushSubscriptionSchema.parse(browserSubscription.toJSON());
   await register.mutateAsync(request);
 }
 ```
 
-Future UI/browser integration must handle permission, `pushManager.subscribe()`,
-service worker push/click events, and unregistering before removing the old
-account's access token on sign-out. These API hooks never perform those actions.
+## Browser integration
+
+`NotificationsPopover` uses the shared Switch and `NotificationList` for skeletons,
+read/unread styling and scroll pagination. Clicking an unread item marks it read;
+a successful response opens its local `data.url` when present.
+
+`usePushSubscription` requests permission only on an explicit switch gesture,
+creates the native subscription and registers it through the API. Turning it off
+removes both native and backend subscriptions. `useLogout` performs the same
+cleanup before removing the access token. Operations are serialized to keep a
+late registration from undoing sign-out. `usePushAccount`, mounted in the app
+layout, clears foreign native subscriptions on account changes and refreshes the
+inbox when the service worker receives a push. Local storage holds only the owner
+subject, never tokens or subscription keys.
+
+`public/push-events.js` is imported by the generated Workbox service worker. It
+displays push notifications and focuses or opens a same-origin destination on
+click. Production needs HTTPS, an active service worker, enabled backend VAPID
+configuration and browser permission. On iOS, install the app on the home screen
+before enabling push. Development without a registered service worker leaves the
+switch disabled; use the production build/preview to test browser delivery.
