@@ -1,4 +1,6 @@
 import { Test } from '@nestjs/testing';
+import { ConfigService } from '@nestjs/config';
+import { corsConfig } from '@/cors.config';
 import { UnauthorizedException } from '@nestjs/common';
 import {
   FastifyAdapter,
@@ -71,6 +73,11 @@ describe('Training SSE over Fastify HTTP', () => {
       new FastifyAdapter(),
     );
     app.setGlobalPrefix('api/v1');
+    app.enableCors(
+      corsConfig(
+        new ConfigService({ CORS_ALLOWED_ORIGINS: 'https://cdssplatform.com' }),
+      ),
+    );
     await app.listen(0, '127.0.0.1');
     url = await app.getUrl();
     events = app.get(TrainingEventsService);
@@ -108,10 +115,16 @@ describe('Training SSE over Fastify HTTP', () => {
     const controller = new AbortController();
     aborted.push(controller);
     const response = await fetch(`${url}/api/v1/training-runs/events`, {
-      headers: { Authorization: 'Bearer clinician' },
+      headers: {
+        Authorization: 'Bearer clinician',
+        Origin: 'https://cdssplatform.com',
+      },
       signal: controller.signal,
     });
     expect(response.status).toBe(200);
+    expect(response.headers.get('access-control-allow-origin')).toBe(
+      'https://cdssplatform.com',
+    );
     expect(response.headers.get('content-type')).toContain('text/event-stream');
     expect(response.headers.get('cache-control')).toContain('no-store');
     expect(response.headers.get('x-accel-buffering')).toBe('no');
