@@ -6,10 +6,11 @@ import { PushTransport } from '@/push/push-transport';
 import { PushSubscriptionsService } from '@/push/push-subscriptions.service';
 import { NotificationsService } from '@/push/notifications.service';
 import { PushDispatcher } from '@/push/push-dispatcher';
+import { NotificationsController } from '@/push/notifications.controller';
 
 @Module({
   imports: [AuthModule, PrismaModule],
-  controllers: [PushController],
+  controllers: [PushController, NotificationsController],
   providers: [
     PushTransport,
     PushSubscriptionsService,

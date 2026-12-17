@@ -1,8 +1,8 @@
 # Web Push backend
 
 This module provides authenticated device registration and a shared, durable
-notification sender. Training terminal transitions now use it. The notification
-inbox and browser/service worker integration are separate steps.
+notification sender and an authenticated notification inbox API. Training terminal
+transitions use it. Browser/service worker integration is a separate step.
 
 ## Configuration
 
@@ -91,6 +91,54 @@ On sign-out/account switching, remove the backend subscription while the old
 token is still available and unsubscribe the browser before registering the new
 account. A push already in flight or accepted by the provider cannot be recalled.
 
+## Notification inbox API
+
+Both endpoints use the Cognito Bearer access token, resolve the internal user,
+and return `Cache-Control: no-store`. PUBLIC and CLINICIAN users can access only
+their own notifications, independently of whether Web Push is enabled.
+
+| Method | Endpoint | Result |
+| --- | --- | --- |
+| GET | `/api/v1/notifications?page=1&pageSize=10` | 200 paginated notifications |
+| POST | `/api/v1/notifications/:id/read` | 200 notification with `readAt` populated |
+
+List follows the existing pagination contract: page defaults to 1, pageSize
+defaults to 10 and is limited to 100. Results are ordered by `createdAt` descending,
+then ID ascending for stable ties. Unknown query parameters are rejected.
+Count and items are read in the same RepeatableRead transaction.
+
+```json
+{
+  "items": [{
+    "id": "<notification UUID>",
+    "type": "TRAINING_SUCCEEDED",
+    "title": "Training completed",
+    "body": "Your training results are ready.",
+    "data": { "url": "/training/<run UUID>" },
+    "readAt": null,
+    "createdAt": "2026-12-17T12:00:00.000Z"
+  }],
+  "total": 1,
+  "page": 1,
+  "pageSize": 10,
+  "totalPages": 1
+}
+```
+
+An empty result has items `[]`, total `0`, and totalPages `0`. Pages beyond the
+last page return items `[]` while preserving the actual totals. Responses include
+only `id`, `type`, `title`, `body`, `data`, `readAt` and `createdAt`; data can be null.
+No user IDs, subscriptions or delivery records are exposed.
+
+Mark-read takes no request body. `readAt = null` means unread; the first successful
+mark sets it to the server time. Repeated and concurrent marks return the original
+timestamp without overwriting it. Missing and other users' notification IDs both
+return the same 404. Invalid UUIDs return 400. Missing/invalid tokens return 401,
+and an authenticated subject without an internal user returns 404.
+
+This does not change PushDelivery status: readAt tracks the user's read action,
+while SENT only records provider acceptance. No notification delete API is exposed.
+
 ## Internal use by future features
 
 Import `PushModule` and inject `NotificationsService`:
@@ -172,6 +220,7 @@ The PostgreSQL tests require an explicitly disposable, migrated database:
 ```powershell
 $env:PUSH_TEST_DATABASE_URL = '<disposable PostgreSQL URL>'
 npm run test:e2e -- --runInBand push.e2e push-transport.e2e
+npm run test:e2e -- --runInBand notifications.e2e
 ```
 
 They mock the push provider while exercising the real controllers, guards,
