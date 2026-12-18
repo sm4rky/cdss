@@ -27,9 +27,6 @@ function setup() {
   const prisma = {
     trainingRun: {
       findUnique: jest.fn().mockResolvedValue(run),
-      findUniqueOrThrow: jest
-        .fn()
-        .mockResolvedValue({ proposedFormula: null, report: null }),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
     $queryRaw: jest.fn().mockResolvedValue([{ id: 'run', attempt: 1 }]),

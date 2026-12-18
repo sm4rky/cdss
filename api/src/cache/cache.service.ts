@@ -35,6 +35,7 @@ export class CacheService implements OnModuleDestroy {
         url,
         disableOfflineQueue: true,
         commandsQueueMaxLength: 100,
+        pingInterval: 500,
         commandOptions: { timeout: 1000 },
         socket: {
           connectTimeout: 1000,

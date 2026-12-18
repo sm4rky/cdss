@@ -1,8 +1,3 @@
-import { CacheService } from '@/cache/cache.service';
-import {
-  trainingRunResultKey,
-  TRAINING_RUN_RESULT_CACHE_TTL_MS,
-} from '@/cache/cache.keys';
 import { dateRange } from '@/assessments/assessments.service';
 import { TrainingListQueryDto } from '@/training/training-list.dto';
 import {
@@ -53,7 +48,6 @@ export class TrainingService {
     private readonly dispatcher: TrainingDispatcher,
     private readonly events: TrainingEventsService,
     private readonly notifications: NotificationsService,
-    private readonly cache?: CacheService,
   ) {
     this.settings = trainingConfig(config);
   }
@@ -336,7 +330,8 @@ export class TrainingService {
         finishedAt: true,
         cancelRequestedAt: true,
         errorCode: true,
-
+        proposedFormula: true,
+        report: true,
         resultModel: {
           select: {
             id: true,
@@ -365,21 +360,7 @@ export class TrainingService {
       },
     });
     if (!run) throw new NotFoundException('Training run not found.');
-    const load = () =>
-      this.prisma.trainingRun.findUniqueOrThrow({
-        where: { id },
-        select: { proposedFormula: true, report: true },
-      });
-    const result =
-      run.status === 'SUCCEEDED' && this.cache
-        ? await this.cache.getOrSet(
-            trainingRunResultKey(id),
-            load,
-            TRAINING_RUN_RESULT_CACHE_TTL_MS,
-          )
-        : await load();
-    const { resultModel, baseModelVersion, ...metadata } = run;
-    return { ...metadata, ...result, resultModel, baseModelVersion };
+    return run;
   }
   async cancel(id: string) {
     const now = new Date();

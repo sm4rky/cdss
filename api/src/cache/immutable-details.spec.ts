@@ -12,7 +12,6 @@ import { NotificationsService } from '@/push/notifications.service';
 import {
   questionnaireVersionDetailsKey,
   modelVersionDetailsKey,
-  trainingRunResultKey,
 } from '@/cache/cache.keys';
 
 describe('Immutable detail caching', () => {
@@ -111,46 +110,48 @@ describe('Immutable detail caching', () => {
       {} as TrainingDispatcher,
       {} as TrainingEventsService,
       {} as NotificationsService,
-      cache,
     );
   }
-  it('caches successful output and keeps associated model metadata current', async () => {
-    const output = { proposedFormula: {}, report: {} };
-    tx.trainingRun.findUnique.mockResolvedValue({
+  it('returns training status and result from one database retrieval', async () => {
+    const running = {
+      id: 'r',
+      status: 'RUNNING',
+      proposedFormula: null,
+      report: null,
+    };
+    const completed = {
       id: 'r',
       status: 'SUCCEEDED',
-      resultModel: null,
-    });
-    tx.trainingRun.findUniqueOrThrow.mockResolvedValue(output);
-    await training().detail('r');
-    expect(backend.set).toHaveBeenCalledWith(
-      trainingRunResultKey('r'),
-      output,
-      1800000,
-    );
-    backend.get.mockResolvedValue(output);
-    tx.trainingRun.findUnique.mockResolvedValue({
-      id: 'r',
-      status: 'SUCCEEDED',
-      resultModel: { id: 'new', status: 'DRAFT' },
-    });
-    expect(await training().detail('r')).toMatchObject({
+      proposedFormula: {},
+      report: {},
       resultModel: { id: 'new' },
+    };
+    tx.trainingRun.findUnique
+      .mockResolvedValueOnce(running)
+      .mockResolvedValueOnce(completed);
+    tx.trainingRun.findUniqueOrThrow.mockResolvedValue({
+      proposedFormula: {},
+      report: {},
     });
-    expect(tx.trainingRun.findUniqueOrThrow).toHaveBeenCalledTimes(1);
+    expect(await training().detail('r')).toBe(running);
+    expect(await training().detail('r')).toBe(completed);
+    expect(tx.trainingRun.findUnique).toHaveBeenCalledTimes(2);
+    expect(tx.trainingRun.findUnique.mock.calls[0]).toMatchObject([
+      { select: { status: true, proposedFormula: true, report: true } },
+    ]);
+    expect(tx.trainingRun.findUniqueOrThrow).not.toHaveBeenCalled();
+    expect(backend.get).not.toHaveBeenCalled();
+    expect(backend.set).not.toHaveBeenCalled();
   });
-  it.each(['QUEUED', 'RUNNING', 'FAILED', 'CANCELLED'])(
-    'bypasses %s training results',
-    async (status) => {
-      tx.trainingRun.findUnique.mockResolvedValue({ id: 'r', status });
-      tx.trainingRun.findUniqueOrThrow.mockResolvedValue({
-        proposedFormula: null,
-        report: null,
-      });
-      await training().detail('r');
-      expect(backend.get).not.toHaveBeenCalled();
-    },
-  );
+  it('preserves training not-found and database errors', async () => {
+    tx.trainingRun.findUnique.mockResolvedValueOnce(null);
+    await expect(training().detail('missing')).rejects.toThrow(
+      'Training run not found',
+    );
+    const error = new Error('database');
+    tx.trainingRun.findUnique.mockRejectedValueOnce(error);
+    await expect(training().detail('r')).rejects.toBe(error);
+  });
   it('propagates database failures and fails open on Redis errors', async () => {
     tx.calculatorVersion.findFirst.mockResolvedValue({
       status: 'READY',
@@ -177,9 +178,7 @@ describe('Immutable detail caching', () => {
         questionnaireVersionDetailsKey('c2', 'v'),
         modelVersionDetailsKey('c', 'v', 'm'),
         modelVersionDetailsKey('c', 'v', 'm2'),
-        trainingRunResultKey('r'),
-        trainingRunResultKey('r2'),
       ]).size,
-    ).toBe(7);
+    ).toBe(5);
   });
 });
