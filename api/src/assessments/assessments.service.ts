@@ -8,6 +8,8 @@ import { isUUID } from 'class-validator';
 import { CacheService } from '@/cache/cache.service';
 import {
   assessmentFormKey,
+  assessmentStatsKey,
+  ASSESSMENT_STATS_CACHE_TTL_MS,
   ASSESSMENT_FORM_CACHE_TTL_MS,
 } from '@/cache/cache.keys';
 import { Prisma } from '@/generated/prisma/client';
@@ -350,6 +352,13 @@ export class AssessmentsService {
   }
   async stats(q: StatsQueryDto) {
     const { from, until } = dateRange(q);
+    return this.cache.getOrSet(
+      assessmentStatsKey(q),
+      () => this.loadStats(q, from, until),
+      ASSESSMENT_STATS_CACHE_TTL_MS,
+    );
+  }
+  private async loadStats(q: StatsQueryDto, from?: Date, until?: Date) {
     const clauses = [Prisma.sql`TRUE`];
     if (q.calculatorId)
       clauses.push(Prisma.sql`cv.calculator_id = ${q.calculatorId}::uuid`);
