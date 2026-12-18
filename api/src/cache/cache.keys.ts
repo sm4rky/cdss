@@ -27,3 +27,20 @@ export function assessmentStatsKey(query: StatsQueryDto): string {
     .digest('hex');
   return `assessments:stats:v1:${hash}`;
 }
+
+export const QUESTIONNAIRE_VERSION_DETAILS_CACHE_TTL_MS = 1_800_000;
+export const MODEL_VERSION_DETAILS_CACHE_TTL_MS = 1_800_000;
+export const TRAINING_RUN_RESULT_CACHE_TTL_MS = 1_800_000;
+export function questionnaireVersionDetailsKey(c: string, v: string): string {
+  return `calculators:questionnaire-version:details:v1:${c}:${v}`;
+}
+export function modelVersionDetailsKey(
+  c: string,
+  v: string,
+  m: string,
+): string {
+  return `calculators:model-version:details:v1:${c}:${v}:${m}`;
+}
+export function trainingRunResultKey(id: string): string {
+  return `training:run:result:v1:${id}`;
+}

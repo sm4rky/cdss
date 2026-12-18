@@ -1,3 +1,4 @@
+import { ApplicationCacheModule } from '@/cache/cache.module';
 import { AuthModule } from '@/auth/auth.module';
 import { PushModule } from '@/push/push.module';
 import { CalculatorsModule } from '@/calculators/calculators.module';
@@ -18,6 +19,7 @@ import {
 
 @Module({
   imports: [
+    ApplicationCacheModule,
     AuthModule,
     CalculatorsModule,
     PrismaModule,
