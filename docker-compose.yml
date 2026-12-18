@@ -57,6 +57,24 @@ services:
       timeout: 5s
       retries: 10
 
+  redis-rate-limit:
+    image: redis:7-alpine
+    restart: unless-stopped
+    mem_limit: 96m
+    environment:
+      REDIS_RATE_LIMIT_PASSWORD: ${REDIS_RATE_LIMIT_PASSWORD:?Set REDIS_RATE_LIMIT_PASSWORD in root .env}
+    command:
+      - /bin/sh
+      - -c
+      - 'exec redis-server --requirepass "$$REDIS_RATE_LIMIT_PASSWORD" --maxmemory 32mb --maxmemory-policy noeviction --save "" --appendonly no'
+    ports:
+      - "127.0.0.1:6380:6379"
+    healthcheck:
+      test: ["CMD-SHELL", 'REDISCLI_AUTH="$$REDIS_RATE_LIMIT_PASSWORD" redis-cli ping | grep -qx PONG']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
   worker:
     profiles: ["worker"]
     build: ./worker

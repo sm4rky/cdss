@@ -1,3 +1,4 @@
+import { RateLimitGuard } from '@/rate-limit/rate-limit.guard';
 import {
   Body,
   Controller,
@@ -12,11 +13,14 @@ import {
 import { AccessTokenGuard } from '@/auth/access-token.guard';
 import { ClinicianGuard, type ClinicianRequest } from '@/auth/clinician.guard';
 import { CalculatorManagementService } from '@/calculators/calculator-management.service';
-import { CreateTrainingRunDto } from './training.dto';
-import { TrainingListQueryDto, TrainingPathDto } from './training-list.dto';
-import { TrainingService } from './training.service';
+import { CreateTrainingRunDto } from '@/training/training.dto';
+import {
+  TrainingListQueryDto,
+  TrainingPathDto,
+} from '@/training/training-list.dto';
+import { TrainingService } from '@/training/training.service';
 @Controller('training-runs')
-@UseGuards(AccessTokenGuard, ClinicianGuard)
+@UseGuards(AccessTokenGuard, ClinicianGuard, RateLimitGuard)
 export class TrainingController {
   constructor(
     private readonly service: TrainingService,

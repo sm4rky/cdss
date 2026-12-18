@@ -1,3 +1,4 @@
+import { RateLimitModule } from '@/rate-limit/rate-limit.module';
 import type { NotificationsService } from '@/push/notifications.service';
 jest.mock('@/training/training-dispatcher', () => ({
   TrainingDispatcher: class {},
@@ -54,6 +55,7 @@ describe('Clinician training HTTP boundary', () => {
   };
   beforeAll(async () => {
     const module = await Test.createTestingModule({
+      imports: [RateLimitModule],
       controllers: [TrainingController],
       providers: [
         AccessTokenGuard,

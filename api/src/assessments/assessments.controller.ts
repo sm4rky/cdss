@@ -1,3 +1,4 @@
+import { RateLimitGuard } from '@/rate-limit/rate-limit.guard';
 import {
   Body,
   Controller,
@@ -23,7 +24,7 @@ import {
 } from '@/assessments/assessment.dto';
 import { OptionalAccessTokenGuard } from '@/assessments/optional-access-token.guard';
 @Controller('calculators/:calculatorId')
-@UseGuards(OptionalAccessTokenGuard)
+@UseGuards(OptionalAccessTokenGuard, RateLimitGuard)
 export class AssessmentExecutionController {
   constructor(private readonly service: AssessmentsService) {}
   @Get('assessment-form')
@@ -49,7 +50,7 @@ export class AssessmentExecutionController {
   }
 }
 @Controller('assessments')
-@UseGuards(AccessTokenGuard, ClinicianGuard)
+@UseGuards(AccessTokenGuard, ClinicianGuard, RateLimitGuard)
 export class AssessmentsController {
   constructor(private readonly service: AssessmentsService) {}
   @Get() history(@Query() query: HistoryQueryDto) {

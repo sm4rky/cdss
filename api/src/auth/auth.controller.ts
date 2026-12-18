@@ -1,3 +1,4 @@
+import { RateLimitGuard } from '@/rate-limit/rate-limit.guard';
 import {
   Controller,
   Get,
@@ -18,7 +19,7 @@ export class AuthController {
   @Post('ensure')
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
-  @UseGuards(AccessTokenGuard)
+  @UseGuards(AccessTokenGuard, RateLimitGuard)
   ensure(@Req() request: AuthenticatedRequest) {
     return this.authService.ensureUser(
       request.auth.sub,
@@ -28,7 +29,7 @@ export class AuthController {
   }
 
   @Get('me')
-  @UseGuards(AccessTokenGuard)
+  @UseGuards(AccessTokenGuard, RateLimitGuard)
   getMe(@Req() request: AuthenticatedRequest) {
     return this.authService.getCurrentUser(request.auth.sub);
   }

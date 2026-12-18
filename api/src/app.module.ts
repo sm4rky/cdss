@@ -1,3 +1,4 @@
+import { RateLimitModule } from '@/rate-limit/rate-limit.module';
 import { AssessmentsModule } from '@/assessments/assessments.module';
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
@@ -11,6 +12,7 @@ import { ApplicationCacheModule } from '@/cache/cache.module';
 
 @Module({
   imports: [
+    RateLimitModule,
     ConfigModule.forRoot({
       isGlobal: true,
     }),

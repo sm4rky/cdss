@@ -1,3 +1,4 @@
+import { trustedProxy } from '@/rate-limit/trusted-proxy';
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import {
@@ -11,7 +12,9 @@ import { corsConfig } from '@/cors.config';
 async function bootstrap() {
   const app = await NestFactory.create<NestFastifyApplication>(
     AppModule,
-    new FastifyAdapter(),
+    new FastifyAdapter({
+      trustProxy: trustedProxy(process.env.API_TRUSTED_PROXY_CIDRS),
+    }),
   );
 
   app.enableShutdownHooks();

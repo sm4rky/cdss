@@ -1,3 +1,4 @@
+import { RateLimitModule } from '@/rate-limit/rate-limit.module';
 import { Test } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
 import { corsConfig } from '@/cors.config';
@@ -29,6 +30,7 @@ describe('Training SSE over Fastify HTTP', () => {
   const detail = jest.fn().mockResolvedValue({ id: 'detail' });
   beforeAll(async () => {
     const module = await Test.createTestingModule({
+      imports: [RateLimitModule],
       controllers: [TrainingEventsController, TrainingController],
       providers: [
         TrainingEventsService,
