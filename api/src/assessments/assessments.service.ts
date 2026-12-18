@@ -5,6 +5,13 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { isUUID } from 'class-validator';
+import { CacheService } from '@/cache/cache.service';
+import {
+  assessmentFormKey,
+  assessmentStatsKey,
+  ASSESSMENT_STATS_CACHE_TTL_MS,
+  ASSESSMENT_FORM_CACHE_TTL_MS,
+} from '@/cache/cache.keys';
 import { Prisma } from '@/generated/prisma/client';
 import { PrismaService } from '@/prisma/prisma.service';
 import {
@@ -56,7 +63,10 @@ export function dateRange(query: { from?: string; to?: string }) {
 }
 @Injectable()
 export class AssessmentsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly cache: CacheService,
+  ) {}
   private async actor(sub?: string) {
     if (!sub) return undefined;
     const user = await this.prisma.user.findUnique({
@@ -70,7 +80,7 @@ export class AssessmentsService {
       });
     return user.id;
   }
-  private async model(
+  private async publication(
     tx: Prisma.TransactionClient,
     calculatorId: string,
     modelId: string | undefined,
@@ -94,34 +104,80 @@ export class AssessmentsService {
       });
     const id = modelId ?? calculator.publicModelVersionId;
     if (!id) throw new NotFoundException('No public model.');
+    return { calculator, id };
+  }
+  private validateModel(
+    model: { status: string; calculatorVersion: { status: string } } | null,
+  ): asserts model is {
+    status: string;
+    calculatorVersion: { status: string };
+  } {
+    if (!model) throw new NotFoundException('Model not found in calculator.');
+    if (model.status !== 'READY' || model.calculatorVersion.status !== 'READY')
+      throw new ConflictException('Model and questionnaire must be READY.');
+  }
+  private async model(
+    tx: Prisma.TransactionClient,
+    calculatorId: string,
+    modelId: string | undefined,
+    authenticated: boolean,
+  ) {
+    const { id } = await this.publication(
+      tx,
+      calculatorId,
+      modelId,
+      authenticated,
+    );
     const model = await tx.modelVersion.findFirst({
       where: { id, calculatorVersion: { calculatorId } },
       include: executionInclude,
     });
-    if (!model) throw new NotFoundException('Model not found in calculator.');
-    if (model.status !== 'READY' || model.calculatorVersion.status !== 'READY')
-      throw new ConflictException('Model and questionnaire must be READY.');
+    this.validateModel(model);
     return model;
   }
   async form(calculatorId: string) {
     return this.prisma.$transaction(async (tx) => {
-      const m = await this.model(tx, calculatorId, undefined, false);
+      const { calculator, id } = await this.publication(
+        tx,
+        calculatorId,
+        undefined,
+        false,
+      );
+      const m = await tx.modelVersion.findFirst({
+        where: { id, calculatorVersion: { calculatorId } },
+        select: {
+          id: true,
+          status: true,
+          calculatorVersionId: true,
+          calculatorVersion: { select: { status: true } },
+        },
+      });
+      this.validateModel(m);
+      const questions = await this.cache.getOrSet(
+        assessmentFormKey(calculatorId, m.calculatorVersionId, m.id),
+        () =>
+          tx.question.findMany({
+            where: { calculatorVersionId: m.calculatorVersionId },
+            orderBy: { position: 'asc' },
+            select: {
+              id: true,
+              prompt: true,
+              type: true,
+              position: true,
+              options: {
+                orderBy: { position: 'asc' },
+                select: { id: true, label: true, position: true },
+              },
+            },
+          }),
+        ASSESSMENT_FORM_CACHE_TTL_MS,
+      );
       return {
         calculatorId,
-        calculatorName: m.calculatorVersion.calculator.name,
+        calculatorName: calculator.name,
         calculatorVersionId: m.calculatorVersionId,
         modelVersionId: m.id,
-        questions: m.calculatorVersion.questions.map((q) => ({
-          id: q.id,
-          prompt: q.prompt,
-          type: q.type,
-          position: q.position,
-          options: q.options.map((o) => ({
-            id: o.id,
-            label: o.label,
-            position: o.position,
-          })),
-        })),
+        questions,
       };
     });
   }
@@ -296,6 +352,13 @@ export class AssessmentsService {
   }
   async stats(q: StatsQueryDto) {
     const { from, until } = dateRange(q);
+    return this.cache.getOrSet(
+      assessmentStatsKey(q),
+      () => this.loadStats(q, from, until),
+      ASSESSMENT_STATS_CACHE_TTL_MS,
+    );
+  }
+  private async loadStats(q: StatsQueryDto, from?: Date, until?: Date) {
     const clauses = [Prisma.sql`TRUE`];
     if (q.calculatorId)
       clauses.push(Prisma.sql`cv.calculator_id = ${q.calculatorId}::uuid`);

@@ -14,6 +14,12 @@ export function corsConfig(config: ConfigService) {
       'Accept',
       'Last-Event-ID',
     ],
+    exposedHeaders: [
+      'Retry-After',
+      'X-RateLimit-Limit',
+      'X-RateLimit-Remaining',
+      'X-RateLimit-Reset',
+    ],
     credentials: false,
   };
 }

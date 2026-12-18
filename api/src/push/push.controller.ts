@@ -1,3 +1,4 @@
+import { RateLimitGuard } from '@/rate-limit/rate-limit.guard';
 import {
   Body,
   Controller,
@@ -15,7 +16,7 @@ import { PushEndpointDto, RegisterPushSubscriptionDto } from '@/push/push.dto';
 import { PushSubscriptionsService } from '@/push/push-subscriptions.service';
 
 @Controller('push')
-@UseGuards(AccessTokenGuard)
+@UseGuards(AccessTokenGuard, RateLimitGuard)
 export class PushController {
   constructor(private readonly service: PushSubscriptionsService) {}
 

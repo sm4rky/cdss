@@ -1,3 +1,4 @@
+import { RateLimitGuard } from '@/rate-limit/rate-limit.guard';
 import {
   Controller,
   Get,
@@ -16,7 +17,7 @@ import { NotificationsService } from '@/push/notifications.service';
 import { PaginationDto } from '@/calculators/pagination.dto';
 
 @Controller('notifications')
-@UseGuards(AccessTokenGuard)
+@UseGuards(AccessTokenGuard, RateLimitGuard)
 export class NotificationsController {
   constructor(private readonly service: NotificationsService) {}
 

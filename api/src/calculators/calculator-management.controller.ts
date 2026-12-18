@@ -1,4 +1,5 @@
-﻿import { CalculatorListQueryDto } from '@/calculators/calculator-list.dto';
+import { RateLimitGuard } from '@/rate-limit/rate-limit.guard';
+import { CalculatorListQueryDto } from '@/calculators/calculator-list.dto';
 import {
   Controller,
   Get,
@@ -36,7 +37,7 @@ class ModelPath extends VersionPath {
 }
 
 @Controller('calculators')
-@UseGuards(AccessTokenGuard, ClinicianGuard)
+@UseGuards(AccessTokenGuard, ClinicianGuard, RateLimitGuard)
 export class CalculatorManagementController {
   constructor(private readonly service: CalculatorManagementService) {}
   @Get() list(@Query() pagination: CalculatorListQueryDto) {

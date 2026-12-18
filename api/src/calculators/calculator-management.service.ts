@@ -1,3 +1,10 @@
+import { CacheService } from '@/cache/cache.service';
+import {
+  questionnaireVersionDetailsKey,
+  modelVersionDetailsKey,
+  QUESTIONNAIRE_VERSION_DETAILS_CACHE_TTL_MS,
+  MODEL_VERSION_DETAILS_CACHE_TTL_MS,
+} from '@/cache/cache.keys';
 import { formulaCheck } from '@/training/training-result';
 import type { WorkerPayload } from '@/training/worker-payload';
 import {
@@ -69,7 +76,10 @@ function draft(status: string) {
 
 @Injectable()
 export class CalculatorManagementService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly cache: CacheService,
+  ) {}
 
   // Serializable transactions protect all status reads and dependent writes. Retry only
   // serialization/deadlock and allocation uniqueness conflicts, with a bounded budget.
@@ -277,9 +287,37 @@ export class CalculatorManagementService {
   ): Promise<QuestionnaireDetailResponseDto> {
     return this.prisma.$transaction(
       async (tx) => {
-        const row = await this.questionnaire(tx, c, v);
+        const metadata = await tx.calculatorVersion.findFirst({
+          where: { id: v, calculatorId: c },
+          include: { modelVersions: questionnaireInclude.modelVersions },
+        });
+        if (!metadata)
+          throw new NotFoundException(
+            'calculatorVersionId not found in this calculator.',
+          );
+        const load = async () => {
+          const row = await tx.calculatorVersion.findFirstOrThrow({
+            where: { id: v, calculatorId: c },
+            select: {
+              questions: questionnaireInclude.questions,
+              decisionOptions: questionnaireInclude.decisionOptions,
+            },
+          });
+          return row;
+        };
+        const content =
+          metadata.status === 'READY'
+            ? await this.cache.getOrSet(
+                questionnaireVersionDetailsKey(c, v),
+                load,
+                QUESTIONNAIRE_VERSION_DETAILS_CACHE_TTL_MS,
+              )
+            : await load();
+        const { modelVersions, ...row } = metadata;
         return {
           ...row,
+          ...content,
+          modelVersions,
           assessmentSummary: await this.assessmentSummary(tx, {
             modelVersion: { calculatorVersionId: v },
           }),
@@ -467,9 +505,35 @@ export class CalculatorManagementService {
   ): Promise<ModelDetailResponseDto> {
     return this.prisma.$transaction(
       async (tx) => {
-        const row = await this.model(tx, c, v, m);
+        const metadata = await tx.modelVersion.findFirst({
+          where: {
+            id: m,
+            calculatorVersionId: v,
+            calculatorVersion: { calculatorId: c },
+          },
+        });
+        if (!metadata)
+          throw new NotFoundException(
+            'modelVersionId not found in this calculator version.',
+          );
+        const load = async () => {
+          const response = this.modelResponse(await this.model(tx, c, v, m));
+          return {
+            questionRules: response.questionRules,
+            decisionRules: response.decisionRules,
+          };
+        };
+        const content =
+          metadata.status === 'READY'
+            ? await this.cache.getOrSet(
+                modelVersionDetailsKey(c, v, m),
+                load,
+                MODEL_VERSION_DETAILS_CACHE_TTL_MS,
+              )
+            : await load();
         return {
-          ...this.modelResponse(row),
+          ...metadata,
+          ...content,
           assessmentSummary: await this.assessmentSummary(tx, {
             modelVersionId: m,
           }),
