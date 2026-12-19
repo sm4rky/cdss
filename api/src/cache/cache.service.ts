@@ -10,6 +10,7 @@ export class CacheService implements OnModuleDestroy {
   private readonly redis?: KeyvRedis<unknown>;
   private lastWarning = 0;
   private connected = false;
+  private failures = 0;
 
   constructor(config: ConfigService) {
     if (config.get<string>('REDIS_ENABLED', 'false') !== 'true') {
@@ -43,7 +44,7 @@ export class CacheService implements OnModuleDestroy {
           reconnectStrategy: () => 2000,
         },
       },
-      { namespace: 'cdss', connectionTimeout: 1500 },
+      { namespace: 'cdss', connectionTimeout: 1500, throwOnErrors: true },
     );
     this.redis = keyv.store as KeyvRedis<unknown>;
     keyv.on('error', () => this.warn());
@@ -61,7 +62,18 @@ export class CacheService implements OnModuleDestroy {
     void this.redis.getClient().catch(() => this.warn());
   }
 
+  isAvailable(): boolean {
+    const client = this.redis?.client;
+    return (
+      this.connected &&
+      !!client &&
+      ('isReady' in client ? client.isReady === true : client.isOpen)
+    );
+  }
+
   private warn(): void {
+    this.connected = false;
+    this.failures++;
     if (Date.now() - this.lastWarning >= 30000) {
       this.logger.warn(
         'Redis connection unavailable or cache operation failed',
@@ -72,7 +84,11 @@ export class CacheService implements OnModuleDestroy {
 
   async get<T>(key: string): Promise<T | undefined> {
     try {
-      return await this.cache?.get<T>(key);
+      // cache-manager emits read errors but resolves undefined; do not treat that as success.
+      const failures = this.failures;
+      const result = await this.cache?.get<T>(key);
+      if (this.cache && failures === this.failures) this.connected = true;
+      return result;
     } catch {
       this.warn();
       return undefined;
@@ -85,6 +101,7 @@ export class CacheService implements OnModuleDestroy {
     }
     try {
       await this.cache?.set(key, value, ttlMs);
+      if (this.cache) this.connected = true;
     } catch {
       this.warn();
     }
@@ -93,6 +110,7 @@ export class CacheService implements OnModuleDestroy {
   async delete(key: string): Promise<void> {
     try {
       await this.cache?.del(key);
+      if (this.cache) this.connected = true;
     } catch {
       this.warn();
     }

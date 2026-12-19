@@ -143,3 +143,51 @@ proposed formulas and reports remain unchanged.
 Deploy API, app and worker together after applying migrations. New frozen payloads
 carry `scoringVersion: 2`; legacy runs with weighted options must be retrained and
 cannot be accepted into a new draft. Existing linked models remain accessible.
+
+## Production configuration and health
+
+The API keeps the existing PrismaPg connection-string mechanism. For RDS use:
+
+`postgresql://<username>:<encoded-password>@<rds-endpoint>:5432/cdss?sslmode=verify-full&sslrootcert=/run/certs/rds-global-bundle.pem`
+
+Mount the trusted RDS CA bundle read-only and make it readable by the API user.
+The installed pg-connection-string parser reads sslrootcert into ssl.ca;
+verify-full preserves certificate and hostname verification. Do not use no-verify,
+NODE_TLS_REJECT_UNAUTHORIZED=0 or rejectUnauthorized:false. No RDS connection
+was made during this phase; actual deployment must test valid CA success and
+invalid CA/hostname failure. Local non-TLS PostgreSQL URLs remain supported.
+Prisma CLI uses its own connector: verify migration TLS separately at deployment.
+
+Installed PrismaPg accepts pg PoolConfig and constructs pg.Pool from it.
+PoolConfig supports max, connectionTimeoutMillis and idleTimeoutMillis; the
+installed pg-pool default max is 10. Current application passes only connectionString,
+so no application pool override has been introduced. Prisma legacy connection_limit
+URL options must not be assumed to control this adapter's pool. A later measured
+pool change should pass supported PoolConfig properties explicitly.
+
+Startup validates DATABASE_URL, Cognito settings, literal boolean feature flags,
+enabled Redis URLs, RabbitMQ settings and the worker token when RabbitMQ/training
+is enabled. Disabled features do not require connection credentials. RabbitMQ
+heartbeat accepts 0..65535 seconds (0 disables heartbeats); connection timeout and
+reconnect delay accept 1..300 seconds. Preserve heartbeat 60, timeout 10, delay 5.
+Tokens must be nonempty without whitespace, matching Python Settings rules.
+Keep actual .env files private and ignored. API_HOST remains 127.0.0.1 by default;
+set 0.0.0.0 for a container. Port 3001 and prefix /api/v1 are unchanged.
+
+GET /api/v1/health/live returns 200 without dependency checks.
+GET /api/v1/health/ready checks SELECT 1 using one shared, short-lived pg Client
+with the same DATABASE_URL/TLS settings. Connection timeout is 1500 ms; the probe
+deadline is 1800 ms and closes its socket, including a stalled query. The HTTP
+response bound remains two seconds. Application Prisma pool settings are unchanged. PostgreSQL failure returns 503
+with only status unavailable. PostgreSQL success returns 200: status ok or degraded,
+with optional rabbitmq/cache/rateLimit states disabled, ok or unavailable.
+Optional outages do not take the whole API out of service: cache falls back,
+messaging recovers asynchronously, and rate limiting already fails open except
+training creation, which fails closed. Health reuses existing connection state;
+it opens no new broker/Redis connection. These endpoints have no auth or user
+rate-limit guards; restrict external exposure at the future reverse proxy if needed.
+
+The previously populated VAPID_PRIVATE_KEY in the tracked example must be treated
+as exposed. If used anywhere, manually replace the key pair and plan subscription
+renewal. Removing the value does not remove Git history. No external rotation was
+performed. VAPID values stay empty in examples; PUSH_ENABLED=false needs no keys.

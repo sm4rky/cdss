@@ -1,3 +1,5 @@
+import { validateEnvironment } from '@/config/environment';
+import { HealthModule } from '@/health/health.module';
 import { RateLimitModule } from '@/rate-limit/rate-limit.module';
 import { AssessmentsModule } from '@/assessments/assessments.module';
 import { Module } from '@nestjs/common';
@@ -15,8 +17,10 @@ import { ApplicationCacheModule } from '@/cache/cache.module';
     RateLimitModule,
     ConfigModule.forRoot({
       isGlobal: true,
+      validate: validateEnvironment,
     }),
     PrismaModule,
+    HealthModule,
     ApplicationCacheModule,
     AuthModule,
     CalculatorsModule,

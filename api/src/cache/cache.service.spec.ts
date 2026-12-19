@@ -52,6 +52,41 @@ describe('CacheService', () => {
     await expect(service.delete('key')).resolves.toBeUndefined();
   });
 
+  it('recovers availability after an operation error without reconnecting', async () => {
+    enableMock();
+    const client = { isReady: true };
+    Object.assign(service, { redis: { client }, connected: true });
+    backend.get
+      .mockRejectedValueOnce(new Error('transient'))
+      .mockResolvedValueOnce(undefined);
+    expect(service.isAvailable()).toBe(true);
+    await service.get('key');
+    expect(service.isAvailable()).toBe(false);
+    await service.get('key');
+    expect(service.isAvailable()).toBe(true);
+    client.isReady = false;
+    expect(service.isAvailable()).toBe(false);
+  });
+
+  it('does not mistake a swallowed cache-manager read error for recovery', async () => {
+    enableMock();
+    Object.assign(service, {
+      redis: { client: { isReady: true } },
+      connected: true,
+    });
+    backend.get
+      .mockImplementationOnce(() => {
+        // Keyv emits the error; cache-manager catches it and returns a cache miss.
+        (service as unknown as { warn(): void }).warn();
+        return Promise.resolve(undefined);
+      })
+      .mockResolvedValueOnce(undefined);
+    await service.get('key');
+    expect(service.isAvailable()).toBe(false);
+    await service.get('key');
+    expect(service.isAvailable()).toBe(true);
+  });
+
   it('propagates the original loader error', async () => {
     enableMock();
     const error = new Error('database');

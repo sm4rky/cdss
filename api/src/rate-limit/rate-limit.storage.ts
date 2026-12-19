@@ -73,6 +73,10 @@ export class RateLimitStorage implements OnModuleDestroy {
       .connect()
       .catch(() => this.warning('Rate-limit Redis unavailable'));
   }
+  isAvailable(): boolean {
+    return !this.unavailable;
+  }
+
   warning(message: string): void {
     if (Date.now() - (this.lastWarnings.get(message) ?? 0) >= 30000) {
       this.logger.warn(message);
