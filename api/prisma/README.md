@@ -191,3 +191,54 @@ The previously populated VAPID_PRIVATE_KEY in the tracked example must be treate
 as exposed. If used anywhere, manually replace the key pair and plan subscription
 renewal. Removing the value does not remove Git history. No external rotation was
 performed. VAPID values stay empty in examples; PUSH_ENABLED=false needs no keys.
+
+## API container builds (Phase 2)
+
+Build context is api/, not the repository root:
+
+```sh
+docker build --platform linux/arm64 --target runtime -t cdss-api:<revision> ./api
+docker build --platform linux/arm64 --target migration -t cdss-api-migration:<revision> ./api
+```
+
+The runtime starts `node dist/src/main.js`, matching the current Nest output
+(the existing package script `start:prod` points to dist/main and is not used by
+the container). Generated Prisma TypeScript is compiled together with src; the
+runtime includes compiled generated client files under dist/src/generated/prisma.
+Generate uses a public, non-routable-to-production build placeholder URL only
+because prisma7.config.ts requires DATABASE_URL. No build step migrates a DB.
+
+Node 24 Debian Bookworm slim supports the application engine requirements.
+The major-version base tag receives patch updates; dependency versions use npm ci
+and package-lock.json. For byte-identical release rebuilds, record/pin the resolved
+base digest and Debian package versions in the release process.
+
+The migration target intentionally retains lockfile-installed development tools,
+including the Prisma CLI. It shares the dependency layer but does not include
+application source or compilation output. This is larger than a bespoke CLI image
+but avoids a second dependency manifest or runtime CLI downloads.
+
+Execute exactly once before updating the API, with the corresponding revision:
+
+```sh
+docker run --rm --env-file <private-runtime-env-path> \
+  --mount type=bind,src=<absolute-rds-ca-path>,dst=/run/certs/rds-global-bundle.pem,readonly \
+  cdss-api-migration:<revision> \
+  ./node_modules/.bin/prisma migrate deploy --config prisma7.config.ts
+```
+
+This command is documentation, not an instruction to run against a shared DB now.
+Provide DATABASE_URL at runtime. Configure and verify CLI TLS independently using
+the Prisma migration connector; the API uses the pg adapter. No migration occurs
+on API startup. In Phase 3, use this target as an explicitly invoked one-shot
+Compose service, not part of every API restart. Use runtime secrets and CA mounts
+there, with no secrets supplied through Docker build args.
+
+The image uses the existing node user and exec-form CMD for shutdown signals.
+API_HOST=0.0.0.0 is image-specific; local defaults remain unchanged. Health check
+policy is deferred to Compose; Node can perform HTTP checks without curl/wget.
+The .dockerignore uses an input allowlist; local generated Prisma files are excluded
+and regenerated in the build, preventing Windows artifacts from entering Linux.
+
+Runtime pruning also omits optional dependencies: Prisma CLI is otherwise retained
+through @prisma/client's optional peer. The migration target keeps these tools.

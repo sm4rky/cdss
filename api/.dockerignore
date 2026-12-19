@@ -1,0 +1,22 @@
+# Allow only build inputs; local secrets, certificates, tooling and output stay out.
+**
+!package.json
+!package-lock.json
+!nest-cli.json
+!tsconfig.json
+!tsconfig.build.json
+!prisma7.config.ts
+!src/
+!src/**
+!prisma/
+!prisma/schema.prisma
+!prisma/migrations/
+!prisma/migrations/**
+src/generated/
+**/*.spec.ts
+**/.env*
+**/*.pem
+**/*.key
+**/*.crt
+**/*.p12
+**/*.pfx
