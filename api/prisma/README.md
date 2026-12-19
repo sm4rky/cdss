@@ -156,7 +156,19 @@ verify-full preserves certificate and hostname verification. Do not use no-verif
 NODE_TLS_REJECT_UNAUTHORIZED=0 or rejectUnauthorized:false. No RDS connection
 was made during this phase; actual deployment must test valid CA success and
 invalid CA/hostname failure. Local non-TLS PostgreSQL URLs remain supported.
-Prisma CLI uses its own connector: verify migration TLS separately at deployment.
+Prisma CLI uses a different connector. Keep the API DATABASE_URL above unchanged.
+For Compose migration set MIGRATION_DATABASE_URL in the same root .env:
+
+`postgresql://<migration-user>:<encoded-password>@<rds-endpoint>:5432/cdss?sslmode=verify-full&sslaccept=strict&sslcert=/run/certs/rds-global-bundle.pem`
+
+Compose maps it to the migration container's existing DATABASE_URL. The migration
+command checks for a nonempty value only when executed; ordinary startup does not
+require migration credentials. Both services retain the read-only CA mount.
+The installed Prisma 7.10.1 CLI accepted a hostname mismatch with the API-style
+sslrootcert URL during local tests. With sslaccept=strict and sslcert, trusted TLS
+succeeded and untrusted certificates/hostname mismatches were rejected. Do not
+reuse the API-style URL for migrations or assume sslmode alone enables verification.
+These local checks do not replace actual RDS verification at deployment.
 
 Installed PrismaPg accepts pg PoolConfig and constructs pg.Pool from it.
 PoolConfig supports max, connectionTimeoutMillis and idleTimeoutMillis; the
@@ -221,14 +233,13 @@ but avoids a second dependency manifest or runtime CLI downloads.
 Execute exactly once before updating the API, with the corresponding revision:
 
 ```sh
-docker run --rm --env-file <private-runtime-env-path> \
-  --mount type=bind,src=<absolute-rds-ca-path>,dst=/run/certs/rds-global-bundle.pem,readonly \
-  cdss-api-migration:<revision> \
-  ./node_modules/.bin/prisma migrate deploy --config prisma7.config.ts
+docker compose -f docker-compose.prod.yml --profile migration run --rm --no-deps migration
 ```
 
 This command is documentation, not an instruction to run against a shared DB now.
-Provide DATABASE_URL at runtime. Configure and verify CLI TLS independently using
+Run the command from repository root. Set MIGRATION_DATABASE_URL in the existing
+root .env; do not pass that entire file directly to docker run, which would use
+the API DATABASE_URL without the Compose mapping. Configure CLI TLS using
 the Prisma migration connector; the API uses the pg adapter. No migration occurs
 on API startup. In Phase 3, use this target as an explicitly invoked one-shot
 Compose service, not part of every API restart. Use runtime secrets and CA mounts

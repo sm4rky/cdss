@@ -145,7 +145,13 @@ services:
     image: ${MIGRATION_IMAGE:?Set matching revision MIGRATION_IMAGE}
     platform: linux/arm64
     environment:
-      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
+      DATABASE_URL: ${MIGRATION_DATABASE_URL:-}
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        : "$${DATABASE_URL:?Set MIGRATION_DATABASE_URL before running migration}"
+        exec ./node_modules/.bin/prisma migrate deploy --config prisma7.config.ts
     volumes: [*ca]
     restart: "no"
     cpus: 0.5

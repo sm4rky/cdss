@@ -348,6 +348,7 @@ async function main() {
         'attempt_count',
         'sent_at',
         'created_at',
+        'next_attempt_at',
       ],
     );
     equal(
@@ -360,9 +361,11 @@ async function main() {
     );
     equal(
       columns
-        .filter((c) => ['sent_at', 'created_at'].includes(c.column_name))
+        .filter((c) =>
+          ['sent_at', 'created_at', 'next_attempt_at'].includes(c.column_name),
+        )
         .map((c) => c.udt_name),
-      ['timestamptz', 'timestamptz'],
+      ['timestamptz', 'timestamptz', 'timestamptz'],
     );
     equal(
       (
@@ -407,6 +410,15 @@ async function main() {
         (i) =>
           i.indexdef.includes('UNIQUE') &&
           i.indexdef.includes('(notification_id, push_subscription_id)'),
+      ),
+      true,
+    );
+
+    equal(
+      indexes.some(
+        (i) =>
+          i.indexname === 'push_deliveries_status_next_attempt_at_idx' &&
+          i.indexdef.includes('(status, next_attempt_at)'),
       ),
       true,
     );
@@ -457,6 +469,7 @@ async function main() {
           [deliveryIds[i], ...pairs[i]],
         )
       ).rows[0];
+      equal(row.next_attempt_at instanceof Date, true);
       equal(row.status, 'PENDING');
       equal(row.attempt_count, 0);
       equal(row.sent_at, null);
@@ -492,6 +505,7 @@ async function main() {
       'status',
       'attempt_count',
       'created_at',
+      'next_attempt_at',
     ]) {
       await rejects(
         `UPDATE push_deliveries SET ${column}=NULL WHERE id=$1`,
