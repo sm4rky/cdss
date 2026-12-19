@@ -89,7 +89,7 @@ services:
     mem_limit: 512m
     stop_grace_period: 60s
     healthcheck:
-      test: [CMD, rabbitmq-diagnostics, -q, ping]
+      test: [CMD, gosu, rabbitmq, rabbitmq-diagnostics, -q, ping]
       interval: 30s
       timeout: 10s
       retries: 5
